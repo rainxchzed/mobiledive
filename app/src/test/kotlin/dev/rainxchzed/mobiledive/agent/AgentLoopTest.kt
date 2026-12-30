@@ -263,6 +263,27 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `a tap that was not allowed is not taken for a tap without effect`() = runTest {
+        val phone = phone(chat("Mom", "Hi"))
+        fun tap(question: String) = reply("tap", """{"id":"${chat("Mom", "Hi").idOf("Send")}","confirm_question":"$question"}""")
+        val llm = ScriptedLlm(tap("Send it to Mom?"), tap("Shall I send this message?"), reply("done", """{"summary":"ok"}"""))
+        llm.onRequest = { host.decision = if (it == 1) Decision.UNCLEAR else Decision.ALLOWED }
+        loop(phone, llm).run("x")
+
+        assertEquals(2, host.confirmations.size)
+        assertEquals(listOf(false), phone.gestures)
+    }
+
+    @Test
+    fun `a change while the owner answers is not taken for the effect of the tap`() = runTest {
+        val phone = phone(chat("Mom", "Hi"), chat("Mom", "Hi", message = "Are you there?"))
+        val tap = reply("tap", """{"id":"${chat("Mom", "Hi").idOf("Send")}","confirm_question":"Send it to Mom?"}""")
+        loop(phone, ScriptedLlm(tap, reply("done", """{"summary":"ok"}"""))).run("x")
+
+        assertEquals(listOf("tap \"Send\": done, but the screen did not change"), host.steps)
+    }
+
+    @Test
     fun `closes what the last task left open before it looks at the screen`() = runTest {
         val phone = phone(first).apply { covers = 2 }
         val llm = ScriptedLlm(reply("done", """{"summary":"ok"}"""))

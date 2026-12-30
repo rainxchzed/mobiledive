@@ -1,6 +1,6 @@
 package dev.rainxchzed.mobiledive.accessibility
 
-class ScreenSnapshot(
+data class ScreenSnapshot(
     val packageName: String,
     val appLabel: String,
     val windowId: Int,

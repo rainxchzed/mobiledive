@@ -72,7 +72,7 @@ These rules lower the risk but don't remove it. A model can misread a screen, an
 ## Known issues
 
 - If you force-stop Mobiledive during a conversation, notification sounds stay muted. They come back when you open the app again, when its accessibility service starts again, or when you turn the notification volume up yourself. The same goes for uninstalling it during a conversation, except that only the volume keys or settings bring them back then.
-- Joining a sentence that a pause has split, the step and token limits, payments and undoable deletes are only covered by unit tests and scripted runs so far, not by real speech.
+- The step and token limits, payments and undoable deletes are only covered by unit tests and scripted runs so far, not by real speech.
 
 ## Next steps
 

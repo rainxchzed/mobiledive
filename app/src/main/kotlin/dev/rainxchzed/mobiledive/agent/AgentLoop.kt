@@ -124,7 +124,9 @@ class AgentLoop(
     private suspend fun step(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot): ScreenSnapshot? {
         val action = call.action
         val what = action.describe(screen)
-        val result = when (val clearance = clear(call, screen)) {
+        val clearance = clear(call, screen)
+        val before = (clearance as? Clearance.Granted)?.screen ?: screen
+        val result = when (clearance) {
             is Clearance.Refused -> clearance.result
             is Clearance.Granted -> {
                 host.onStatus(action.status(screen))
@@ -133,8 +135,8 @@ class AgentLoop(
         }
         host.onStatus(AgentStatus.ReadingScreen)
         val next = read() ?: return null
-        val changed = next.text != screen.text
-        tapWithoutEffect = what.takeIf { action is AgentAction.Tap && !changed }
+        val changed = next.text != before.text
+        tapWithoutEffect = what.takeIf { action is AgentAction.Tap && result is ActionResult.Ok && !changed }
         val entry = "$what: ${outcome(action, result, changed)}"
         history += entry
         host.onStep(entry)
@@ -194,8 +196,8 @@ class AgentLoop(
             turnedDown[asked] = NoYes(confirmation.question, closed = before != null || decision == Decision.DENIED)
         }
         // The owner can use the phone during a countdown, so it must still be the same chat and the same text.
-        val latest = if (confirmation.way == Way.COUNTDOWN && decision == Decision.ALLOWED) read() else screen
-        val same = latest === screen ||
+        val latest = if (decision == Decision.ALLOWED) read() else screen
+        val same = latest === screen || confirmation.way != Way.COUNTDOWN ||
             latest != null && (guard.check(call.action, latest, call.question) as? Verdict.Confirm)?.confirmation == confirmation
         if (confirmation.way == Way.COUNTDOWN) guard.onCountedDown(confirmation)
         return when {
@@ -203,7 +205,9 @@ class AgentLoop(
             decision == Decision.DENIED -> refused("The owner said no${answer.quoted()}, so nothing was done")
             decision == Decision.UNCLEAR -> refused("The owner gave no clear answer${answer.quoted()}, so nothing was done")
             latest == null || !same -> refused("The screen changed during the countdown, so nothing was done")
-            else -> Clearance.Granted(latest)
+            confirmation.way == Way.COUNTDOWN -> Clearance.Granted(latest)
+            // What changed while the owner was answering is not the effect of the action.
+            else -> Clearance.Granted(screen.copy(text = latest.text))
         }
     }
 

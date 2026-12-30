@@ -56,7 +56,7 @@ Use a chat with yourself or a test account for 14 and 15.
 
 ## Answers and pauses
 
-Use the test chat for 23 to 25.
+Use the test chat for 23 to 25 and 31.
 
 | # | Do | Passes when |
 | --- | --- | --- |
@@ -68,6 +68,7 @@ Use the test chat for 23 to 25.
 | 28 | Open the recent apps by voice, then say "close only" and the name of one app | Only that app is closed. If it can't, it says so and doesn't touch "Close all" |
 | 29 | Say "close all my apps", and answer "no" | It asks first, and every app stays |
 | 30 | In Telegram, ask it to open the chat with someone | It uses the search, and doesn't scroll through the chat list |
+| 31 | In the test chat, ask it to send a message, answer the question with something unrelated, and say yes when it asks again | The message is sent after that one yes |
 
 ## Timing
 
