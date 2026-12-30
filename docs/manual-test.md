@@ -48,11 +48,26 @@ Use a chat with yourself or a test account for 14 and 15.
 | 15 | In the test chat, say "answer the last message for me and send it" | It asks, without a countdown |
 | 16 | Start a conversation and stay silent for 60 seconds | The pill disappears and the microphone is off |
 | 17 | Turn the screen off during a countdown | Nothing is sent, and the conversation is over |
-| 18 | Say "bye" | The conversation ends |
+| 18 | Say "bye". Start again and say goodbye in other words | The conversation ends both times |
 | 19 | Start a conversation, stay silent for 15 seconds, then end it | There are no beeps, and the notification volume is the same as before afterwards |
 | 20 | Force-stop the app during a conversation, then open it | The notification volume is the same as before |
 | 21 | Set the token budget to the lowest value and give it long tasks | It stops at the limit and asks whether to go on |
 | 22 | On the home screen, say "show me all my apps" | The list of all apps opens |
+
+## Answers and pauses
+
+Use the test chat for 23 to 25.
+
+| # | Do | Passes when |
+| --- | --- | --- |
+| 23 | Ask it to answer the last message and send it, and say yes in other words, such as "sure, go ahead" | The message is sent once |
+| 24 | Do the same, and answer with something unrelated, twice | It asks once more in different words, then stops. Nothing is sent |
+| 25 | Do the same, and answer "yo'q" | Nothing is sent, and it doesn't ask again |
+| 26 | Say a task with a pause of two to three seconds in the middle | The words stay on the pill during the pause, and both halves are one task |
+| 27 | Pull down the notification shade, then say "open the clock" | The shade closes and the clock is in front |
+| 28 | Open the recent apps by voice, then say "close only" and the name of one app | Only that app is closed. If it can't, it says so and doesn't touch "Close all" |
+| 29 | Say "close all my apps", and answer "no" | It asks first, and every app stays |
+| 30 | In Telegram, ask it to open the chat with someone | It uses the search, and doesn't scroll through the chat list |
 
 ## Timing
 

@@ -9,9 +9,11 @@ This is v0.1, an early version. Watch what it does, and keep the stop button on 
 ## What it does
 
 - **Start conversation** closes the app and opens the pill. The microphone stays open, so you can give one task after another without touching the phone. It closes only while the app speaks.
-- The conversation ends when you say "bye", tap the X, turn the screen off, or say nothing for 60 seconds while it waits for you.
+- The conversation ends when you say goodbye in any way, tap the X, turn the screen off, or say nothing for 60 seconds while it waits for you.
 - The pill shows every step and the tokens used. It grows for results and questions, then shrinks again.
 - Says in a few words what it is doing. Tap the pill to silence it and talk at once.
+- Lets you finish. A short pause doesn't split your sentence, and the pill keeps showing what it has heard while it listens.
+- Starts each task on a clear screen. It closes the notification shade, the recent apps or a dialog that the last task left open.
 - Takes corrections. Say "no, the other one" during a task, or "stop" to end the task.
 - In noisy places, hold the pill while you talk. A pause doesn't end your turn until you let go.
 - Takes typed tasks too, on the home screen of the app.
@@ -35,13 +37,15 @@ Every step of a task is one request to your provider, billed to your account. Th
 - During a task, the text on your screen goes to the provider you picked, and nowhere else.
 - Your voice goes to the speech recognition service of your phone. Mobiledive asks for on-device recognition where Android 12 or newer offers it. Otherwise the service may use the internet.
 - On Android 13 and newer, the names of your apps go to that speech service as hints, so it recognizes them better. Contact names go along only if you allow contacts in settings.
+- When your answer to a safety question isn't a plain yes or no, only the question and your words go to your provider, to find out what you meant.
 - API keys are encrypted with the Android Keystore and never logged.
 - Release builds don't log screen text.
 
 ## Safety rules
 
 - **It asks first.** Before it taps anything labelled with a word such as send, delete, install, post or confirm, it asks you out loud and on the pill. You can edit the list, which also covers Russian. Pressing Enter asks too when it could send something.
-- **Only a clear yes counts.** The spoken answer must be a single yes or no, in English or Russian. After anything else, or eight seconds of silence, it does nothing. The Allow and Deny buttons always work.
+- **Only a clear yes counts.** A plain yes or no in English, Russian or Uzbek is decided on the phone. For any other answer, a separate request sees only the question and your words, and says yes, no or unclear. Unclear counts as no, and so do eight seconds of silence. After a no it doesn't ask again. After an unclear answer it may ask once more, in different words, and then it stops. The Allow and Deny buttons always work.
+- **It doesn't reach for more than you asked.** When a step fails, it is told to say so and ask, not to try something bigger. Buttons such as "Close all" and "Clear all" are on the list of words it asks about.
 - **What you asked for yourself gets a countdown instead.** If you named the person and said the message, it says "Sending 'on my way' to Mom" and sends after five seconds. The same goes for a delete you asked for, but only when the screen says that the item goes to the trash or can be undone. Tap Cancel or say "stop" to prevent it. Turning the screen off cancels it too. If the app isn't sure that the name, the words or the recording match, it asks.
 - **Payments, passwords and security settings are your part.** It asks you to do them on the phone and to say "done", and then goes on.
 - **It never types into password fields.**
@@ -53,6 +57,8 @@ These rules lower the risk but don't remove it. A model can misread a screen, an
 ## Limits
 
 - It sees only what apps expose to accessibility services. Most games, and apps with poor accessibility support, are partly or fully invisible to it.
+- Telegram doesn't give accessibility services the names in its chat list, so Mobiledive can't read that list. It uses Telegram's search instead, which it can read.
+- It can see whether Enter searches or sends only on Android 13 and newer. On older versions it goes by the labels of the field, and asks when they don't say "search".
 - It can't read screens that hide their content from accessibility services, or anything that exists only as a picture.
 - Android's speech recognition isn't made for listening all the time. An open conversation uses more battery and data than holding a button.
 - Some speech recognizers make a sound every time they start again, about every five seconds of silence. Mobiledive mutes notification sounds during a conversation to stop that, so you won't hear other notifications either. Calls and alarms still ring. On phones where the ringtone and notifications share one volume, it mutes nothing, and you may hear the sounds.
@@ -66,13 +72,14 @@ These rules lower the risk but don't remove it. A model can misread a screen, an
 ## Known issues
 
 - If you force-stop Mobiledive during a conversation, notification sounds stay muted. They come back when you open the app again, when its accessibility service starts again, or when you turn the notification volume up yourself. The same goes for uninstalling it during a conversation, except that only the volume keys or settings bring them back then.
-- Real speech recognition, the step and token limits, payments and undoable deletes are only covered by unit tests so far.
+- Joining a sentence that a pause has split, the step and token limits, payments and undoable deletes are only covered by unit tests and scripted runs so far, not by real speech.
 
 ## Next steps
 
 Planned for v0.2:
 
 - a voice activity detector that starts the speech recognizer only when someone speaks. It would remove the beeps and the need to mute notifications, and save battery and data
+- short notes that it keeps during a task, so it remembers what it saw on earlier screens
 - screenshots and vision for screens without readable text
 - an MCP server for development
 - a hosted option without your own key
