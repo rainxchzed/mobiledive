@@ -247,9 +247,8 @@ class AccessibilityPhone(
         if (opened != null) return ActionResult.Ok("Opened ${app.label}")
         val front = inFront(service)
         val name = front?.let(reader::appLabel) ?: "Something else"
-        // Some apps start under the name of another package.
-        return if (front != before) ActionResult.Ok("Started ${app.label}, and \"$name\" is in front now")
-        else ActionResult.Failed("${app.label} did not come to the front. \"$name\" is still there")
+        // Some apps show pages of another package, so this can be the app itself, or something in its way.
+        return ActionResult.Ok("Started ${app.label}, and \"$name\" is ${if (front == before) "still" else "now"} in front")
     }
 
     private fun inFront(service: AgentAccessibilityService): String? = reader.targetWindow(service)?.root?.packageName?.toString()
