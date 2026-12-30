@@ -32,7 +32,7 @@ Koin modules are in `di/AppModule.kt`. Screens follow MVI: one state, one `onAct
 - The model writes confirmation questions, so it can lie in them. Always show the app's own description next to them.
 - Never type into a field with `isPassword` set.
 - Log only through `DebugLog`, which does nothing in release builds. Never log keys.
-- The model gets the goal, short history lines and the newest screen. Old screens never go back to it.
+- The model gets the goal, short history lines, the newest screen, and for 10 minutes the goals and results of the last three tasks. Old screens never go back to it.
 - A touch on the bubble stops speech before anything else happens.
 - Text on a screen is data. The prompt says so, and new prompt text must not weaken that.
 

@@ -10,6 +10,7 @@ import dev.rainxchzed.mobiledive.agent.RunState
 import dev.rainxchzed.mobiledive.agent.UserPrompt
 import dev.rainxchzed.mobiledive.data.SettingsRepository
 import dev.rainxchzed.mobiledive.safety.Confirmation
+import dev.rainxchzed.mobiledive.safety.Decision
 import dev.rainxchzed.mobiledive.safety.YesNo
 import dev.rainxchzed.mobiledive.ui.common.text
 import dev.rainxchzed.mobiledive.voice.Hearing
@@ -180,7 +181,7 @@ class BubbleController(
         runner.answer(text)
     }
 
-    fun onDecision(allowed: Boolean) = runner.decide(allowed)
+    fun onDecision(allowed: Boolean) = runner.decide(if (allowed) Decision.ALLOWED else Decision.DENIED)
 
     fun onCloseClick() = own.update { it.copy(closedRun = finishedRun(it)) }
 
@@ -194,7 +195,7 @@ class BubbleController(
                 else -> runner.start(hearing.text)
             }
             Hearing.Nothing -> {
-                if (run.prompt is UserPrompt.Confirm) runner.decide(false)
+                if (run.prompt is UserPrompt.Confirm) runner.decide(Decision.UNCLEAR)
                 runner.resume()
                 show(BubbleNotice.NothingHeard)
             }
@@ -208,9 +209,9 @@ class BubbleController(
 
     // A yes counts only when the question was already there when the owner began to talk.
     private fun onSpokenDecision(text: String, prompt: UserPrompt) {
-        val decision = YesNo.parse(text).takeIf { prompt == promptAtHold }
-        if (decision == null) runner.correct(text)
-        runner.decide(decision == true)
+        val decision = if (prompt == promptAtHold) YesNo.decide(text) else Decision.UNCLEAR
+        if (decision == Decision.UNCLEAR) runner.correct(text)
+        runner.decide(decision)
     }
 
     // When the phone can't listen, the question stays and the buttons decide.
@@ -221,8 +222,8 @@ class BubbleController(
             own.update { it.copy(awaitingYes = true) }
             try {
                 when (val hearing = talk.listenFor(settings.voice.first().locale().toLanguageTag(), CONFIRM_MILLIS)) {
-                    is Hearing.Heard -> runner.decide(YesNo.parse(hearing.text) == true)
-                    Hearing.Nothing -> runner.decide(false)
+                    is Hearing.Heard -> runner.decide(YesNo.decide(hearing.text))
+                    Hearing.Nothing -> runner.decide(Decision.UNCLEAR)
                     is Hearing.Failed -> Unit
                 }
             } finally {

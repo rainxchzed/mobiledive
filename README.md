@@ -38,8 +38,8 @@ Every step of a task is one request to your provider, billed to your account. Th
 
 ## Safety rules
 
-- **It asks first.** Before it taps anything labelled with a word such as send, pay, buy, delete, install, post or confirm, it asks you out loud and in the bubble. You can edit the list, which also covers Russian. Pressing Enter in anything but a search field asks too.
-- **Only a clear yes counts.** The spoken answer must be a single yes or no, in English or Russian. Anything else, or eight seconds of silence, means no. The Allow and Deny buttons always work.
+- **It asks first.** Before it taps anything labelled with a word such as send, pay, buy, delete, install, post or confirm, it asks you out loud and in the bubble. You can edit the list, which also covers Russian. Pressing Enter asks too when it could send something.
+- **Only a clear yes counts.** The spoken answer must be a single yes or no, in English or Russian. After anything else, or eight seconds of silence, it does nothing. The Allow and Deny buttons always work.
 - **It never types into password fields.**
 - **Blocked apps stay private.** The agent can't open, read or tap in them, and their text is not sent to the provider. Banking, payment and password apps it recognizes start out blocked. It can't recognize all of them, so check the list in settings.
 - **It can't change its own permissions.** Accessibility settings, security settings, permission dialogs and Mobiledive itself are always off limits.

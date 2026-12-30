@@ -4,8 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -30,7 +28,6 @@ class Speaker(
 ) {
     private val preferences = settings.voice.stateIn(scope, SharingStarted.Eagerly, VoiceSettings())
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val network = context.getSystemService(ConnectivityManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(assistantAudio(AudioAttributes.CONTENT_TYPE_SPEECH))
         .build()
@@ -75,7 +72,7 @@ class Speaker(
         val engine = started.await() ?: return@withContext
         if (stops != stopsBefore) return@withContext
         val chosen = preferences.value
-        val voice = VoicePicker.choose(options(), chosen.locale(), isOnline(), chosen.voice)
+        val voice = VoicePicker.choose(options(), chosen.locale(), online = true, wanted = chosen.voice)
         val spoken = utter(engine, line, voice, chosen)
         // A voice that streams from a server can fail on a weak connection, so an offline one takes over.
         if (!spoken && stops == stopsBefore && voice?.needsNetwork == true) {
@@ -95,7 +92,7 @@ class Speaker(
     suspend fun voices(language: Locale): List<VoiceOption> = withContext(Dispatchers.Main) {
         prepare()
         started.await()
-        VoicePicker.rank(options(), language, isOnline())
+        VoicePicker.rank(options(), language, online = true)
     }
 
     private suspend fun utter(engine: TextToSpeech, line: String, voice: VoiceOption?, settings: VoiceSettings): Boolean {
@@ -128,9 +125,6 @@ class Speaker(
     private fun readVoices(engine: TextToSpeech): Map<String, Voice> = runCatching { engine.voices }.getOrNull().orEmpty()
         .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
         .associateBy { it.name }
-
-    private fun isOnline(): Boolean = network.getNetworkCapabilities(network.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
     private inner class Progress : UtteranceProgressListener() {
         override fun onStart(id: String) = timer.spoke()

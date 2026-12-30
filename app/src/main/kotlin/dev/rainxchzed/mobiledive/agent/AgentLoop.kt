@@ -5,6 +5,7 @@ import dev.rainxchzed.mobiledive.llm.LlmClient
 import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.safety.Confirmation
+import dev.rainxchzed.mobiledive.safety.Decision
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
 import dev.rainxchzed.mobiledive.safety.Verdict
 import kotlinx.coroutines.async
@@ -30,7 +31,7 @@ interface AgentHost {
 
     suspend fun ask(question: String): String
 
-    suspend fun confirm(confirmation: Confirmation): Boolean
+    suspend fun confirm(confirmation: Confirmation): Decision
 }
 
 class AgentLoop(
@@ -39,6 +40,7 @@ class AgentLoop(
     private val host: AgentHost,
     private val guard: SafetyGuard,
     private val maxSteps: Int,
+    private val earlier: List<PastTask> = emptyList(),
 ) {
     private val history = mutableListOf<String>()
     private val corrections = mutableListOf<String>()
@@ -54,7 +56,7 @@ class AgentLoop(
             if (takeCorrections() || waited) screen = read() ?: return AgentOutcome.ServiceOff
             if (turns == maxSteps) return AgentOutcome.OutOfSteps(maxSteps)
             host.onStatus(AgentStatus.Thinking)
-            val request = AgentPrompt.request(goal, corrections, history, screen.text)
+            val request = AgentPrompt.request(goal, corrections, history, screen.text, earlier)
             val result = untilCorrected { llm.next(request) } ?: continue
             host.onUsage(result.usage)
             host.awaitResumed()
@@ -111,7 +113,11 @@ class AgentLoop(
             is Verdict.Refuse -> return ActionResult.Failed(verdict.reason)
             is Verdict.Confirm -> {
                 host.onStatus(AgentStatus.WaitingForYou)
-                if (!host.confirm(verdict.confirmation)) return ActionResult.Failed("The owner said no, so nothing was done")
+                when (host.confirm(verdict.confirmation)) {
+                    Decision.ALLOWED -> Unit
+                    Decision.DENIED -> return ActionResult.Failed("The owner said no, so nothing was done")
+                    Decision.UNCLEAR -> return ActionResult.Failed("The owner gave no clear answer, so nothing was done")
+                }
             }
         }
         return null

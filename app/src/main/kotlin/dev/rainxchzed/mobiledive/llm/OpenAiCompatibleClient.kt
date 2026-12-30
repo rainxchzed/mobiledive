@@ -29,8 +29,12 @@ class OpenAiCompatibleClient(
     internal fun body(request: LlmRequest): JsonObject = buildJsonObject {
         put("model", model)
         put("tool_choice", "auto")
-        // Without a limit, OpenRouter reserves credit for a very long answer and refuses small balances.
-        if (Url(baseUrl).host == OPENROUTER) put("max_tokens", MAX_TOKENS)
+        if (Url(baseUrl).host == OPENROUTER) {
+            // Without a limit, OpenRouter reserves credit for a very long answer and refuses small balances.
+            put("max_tokens", MAX_TOKENS)
+            // Picking the next tap needs little thought, and the default level makes every step slower.
+            if (model.startsWith("anthropic/")) putJsonObject("reasoning") { put("effort", "low") }
+        }
         putJsonArray("messages") {
             add(message("system", request.system))
             add(message("user", request.user))

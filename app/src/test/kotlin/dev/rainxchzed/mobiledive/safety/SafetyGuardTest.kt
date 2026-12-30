@@ -90,6 +90,14 @@ class SafetyGuardTest {
     }
 
     @Test
+    fun `a number needs no question unless it could be sent`() {
+        fun enter(vararg nodes: UiNode) = guard.check(AgentAction.Type("n1", "20", submit = true), screen(*nodes), null)
+        assertEquals(Verdict.Allow, enter(field("Page number"), button("Go")))
+        assertTrue(enter(field("Amount"), button("Pay")) is Verdict.Confirm)
+        assertTrue(enter(field("Message")) is Verdict.Confirm)
+    }
+
+    @Test
     fun `hides blocked apps and only lets the agent leave`() {
         val bank = screen(button("Balance 1234"), packageName = "com.example.mybank")
         assertHidden(bank, "1234")

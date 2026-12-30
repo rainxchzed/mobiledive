@@ -43,8 +43,8 @@ class LlmClientsTest {
     private fun compatible(body: String, status: HttpStatusCode = HttpStatusCode.OK, key: String = "secret") =
         OpenAiCompatibleClient(http(status, body), "https://example.com/v1", key, "some-model")
 
-    private fun sentTo(baseUrl: String) =
-        OpenAiCompatibleClient(http(HttpStatusCode.OK, "{}"), baseUrl, "secret", "some-model").body(request)
+    private fun sentTo(baseUrl: String, model: String = "some-model") =
+        OpenAiCompatibleClient(http(HttpStatusCode.OK, "{}"), baseUrl, "secret", model).body(request)
 
     private fun reply(result: LlmResult) = (result as LlmResult.Success).reply
 
@@ -120,6 +120,14 @@ class LlmClientsTest {
     fun `only OpenRouter gets an answer limit`() {
         assertEquals("8000", sentTo("https://openrouter.ai/api/v1")["max_tokens"]?.jsonPrimitive?.content)
         assertNull(sentTo("https://example.com/v1")["max_tokens"])
+    }
+
+    @Test
+    fun `Claude thinks briefly on OpenRouter`() {
+        val claude = sentTo("https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.6")
+        assertEquals("low", claude["reasoning"]?.jsonObject?.get("effort")?.jsonPrimitive?.content)
+        assertNull(sentTo("https://openrouter.ai/api/v1")["reasoning"])
+        assertNull(sentTo("https://example.com/v1", "anthropic/claude-sonnet-5.6")["reasoning"])
     }
 
     @Test

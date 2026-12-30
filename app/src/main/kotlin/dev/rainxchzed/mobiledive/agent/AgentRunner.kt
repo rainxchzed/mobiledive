@@ -2,12 +2,20 @@ package dev.rainxchzed.mobiledive.agent
 
 import dev.rainxchzed.mobiledive.data.DebugLog
 import dev.rainxchzed.mobiledive.data.SettingsRepository
+import dev.rainxchzed.mobiledive.llm.LlmClient
 import dev.rainxchzed.mobiledive.llm.LlmClientFactory
 import dev.rainxchzed.mobiledive.llm.LlmError
+import dev.rainxchzed.mobiledive.llm.LlmRequest
+import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.safety.Confirmation
+import dev.rainxchzed.mobiledive.safety.Decision
 import dev.rainxchzed.mobiledive.safety.PhoneFactsReader
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlin.time.measureTimedValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +43,7 @@ data class RunState(
     val usage: TokenUsage = TokenUsage(),
     val prompt: UserPrompt? = null,
     val outcome: AgentOutcome? = null,
+    val endedAt: TimeMark? = null,
 )
 
 class AgentRunner(
@@ -53,13 +62,17 @@ class AgentRunner(
 
     private var job: Job? = null
     private var answer: CompletableDeferred<String>? = null
-    private var decision: CompletableDeferred<Boolean>? = null
+    private var decision: CompletableDeferred<Decision>? = null
     private var corrections = MutableStateFlow(emptyList<String>())
+
+    // Lets the owner say "the first one" about what the last task found.
+    private var earlier = emptyList<RunState>()
 
     @Synchronized
     fun start(goal: String) {
         if (goal.isBlank() || _state.value.running) return
         val id = _state.value.id + 1
+        earlier = (earlier + _state.value).filter { run -> run.endedAt?.let { it.elapsedNow() < MEMORY } == true }.takeLast(MAX_EARLIER)
         val host = Host(id)
         corrections = host.corrections
         _state.value = RunState(id = id, goal = goal.trim(), running = true, status = AgentStatus.ReadingScreen)
@@ -87,8 +100,8 @@ class AgentRunner(
         answer?.complete(text)
     }
 
-    fun decide(allowed: Boolean) {
-        decision?.complete(allowed)
+    fun decide(answer: Decision) {
+        decision?.complete(answer)
     }
 
     // The current action still finishes. Nothing new starts until resume or correct.
@@ -107,11 +120,28 @@ class AgentRunner(
         val config = settings.settings.first()
         val client = clients.create(config) ?: return AgentOutcome.Failed(LlmError.NotConfigured)
         val guard = SafetyGuard(settings.safety.first(), facts.read())
-        return AgentLoop(phone, client, host, guard, config.maxSteps).run(goal)
+        return AgentLoop(phone, timed(client), host, guard, config.maxSteps, earlier.map(::past)).run(goal)
+    }
+
+    private fun past(run: RunState) = PastTask(
+        run.goal,
+        when (val outcome = run.outcome) {
+            is AgentOutcome.Finished -> outcome.summary
+            AgentOutcome.Stopped -> "the owner stopped it"
+            else -> "it wasn't finished"
+        },
+    )
+
+    private fun timed(client: LlmClient) = object : LlmClient {
+        override suspend fun next(request: LlmRequest): LlmResult {
+            val (result, time) = measureTimedValue { client.next(request) }
+            DebugLog.write("Timing, model: ${time.inWholeMilliseconds} ms, ${result.usage.output} tokens out")
+            return result
+        }
     }
 
     private fun finish(id: Int, outcome: AgentOutcome) = updateRun(id) {
-        it.copy(running = false, paused = false, status = AgentStatus.Idle, prompt = null, outcome = outcome)
+        it.copy(running = false, paused = false, status = AgentStatus.Idle, prompt = null, outcome = outcome, endedAt = TimeSource.Monotonic.markNow())
     }
 
     // A stopped run may still be unwinding, and its late updates must not touch the next one.
@@ -143,8 +173,8 @@ class AgentRunner(
         override suspend fun ask(question: String): String =
             replyTo(UserPrompt.Question(question), CompletableDeferred<String>().also { answer = it })
 
-        override suspend fun confirm(confirmation: Confirmation): Boolean =
-            replyTo(UserPrompt.Confirm(confirmation), CompletableDeferred<Boolean>().also { decision = it })
+        override suspend fun confirm(confirmation: Confirmation): Decision =
+            replyTo(UserPrompt.Confirm(confirmation), CompletableDeferred<Decision>().also { decision = it })
 
         private suspend fun <T> replyTo(prompt: UserPrompt, reply: CompletableDeferred<T>): T {
             updateRun(id) { it.copy(prompt = prompt) }
@@ -154,5 +184,10 @@ class AgentRunner(
                 updateRun(id) { it.copy(prompt = null) }
             }
         }
+    }
+
+    private companion object {
+        val MEMORY = 10.minutes
+        const val MAX_EARLIER = 3
     }
 }

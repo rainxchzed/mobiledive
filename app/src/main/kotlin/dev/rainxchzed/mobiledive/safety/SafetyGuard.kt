@@ -91,8 +91,7 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
 
     private fun checkTyping(action: AgentAction.Type, field: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
         if (field.password) return Verdict.Refuse("This is a password field. Ask the owner to type it themselves")
-        if (!action.submit || isSearch(field)) return Verdict.Allow
-        // Enter in a message field usually sends it.
+        if (!action.submit || !mayEnterSend(action.text, field, screen)) return Verdict.Allow
         return confirm("Type \"${ScreenSerializer.clean(action.text)}\" and press Enter in ${screen.appLabel}", listOf("send"), question)
     }
 
@@ -112,8 +111,13 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         return own + short + ids
     }
 
-    private fun isSearch(field: UiNode): Boolean =
-        listOfNotNull(field.label, field.hint, field.idWords, field.description).any { searchWords.find(it).isNotEmpty() }
+    // Enter usually sends text that has words in it. A bare number, such as a page to jump to, needs a sign of sending.
+    private fun mayEnterSend(text: String, field: UiNode, screen: ScreenSnapshot): Boolean {
+        val names = listOfNotNull(field.label, field.hint, field.idWords, field.description)
+        if (names.any { searchWords.find(it).isNotEmpty() }) return false
+        if (text.any(Char::isLetter) || names.any { messageWords.find(it).isNotEmpty() }) return true
+        return screen.nodes.values.any { node -> node.clickTarget()?.let { actionLabels(node, it) }.orEmpty().any { risky.find(it).isNotEmpty() } }
+    }
 
     private fun isProtectedPage(screen: ScreenSnapshot): Boolean {
         if (screen.packageName !in phone.settingsPackages) return false
@@ -135,6 +139,7 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         const val MAX_WORDS = 3
         const val MAX_QUESTION = 140
         val camelCase = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
+        val messageWords = RiskyWords(listOf("message*", "chat*", "comment*", "reply", "сообщени*", "коммент*", "ответ*"))
         val searchWords = RiskyWords(listOf("search*", "find", "url*", "address", "omnibox", "поиск*", "искать", "найти", "адрес"))
     }
 }

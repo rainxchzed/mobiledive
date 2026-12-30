@@ -5,6 +5,7 @@ import dev.rainxchzed.mobiledive.llm.LlmError
 import dev.rainxchzed.mobiledive.llm.LlmReply
 import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
+import dev.rainxchzed.mobiledive.safety.Decision
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -203,11 +204,31 @@ class AgentLoopTest {
     @Test
     fun `a denied tap does nothing and the model hears about it`() = runTest {
         val phone = phone(screen(button("Send")))
-        host.allows = false
+        host.decision = Decision.DENIED
         val llm = ScriptedLlm(reply("tap", """{"id":"n1"}"""), reply("done", """{"summary":"ok"}"""))
         loop(phone, llm).run("text mom")
         assertTrue(phone.performed.isEmpty())
         assertTrue("The owner said no" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `silence does nothing either, but is not reported as a no`() = runTest {
+        val phone = phone(screen(button("Send")))
+        host.decision = Decision.UNCLEAR
+        val llm = ScriptedLlm(reply("tap", """{"id":"n1"}"""), reply("done", """{"summary":"ok"}"""))
+        loop(phone, llm).run("text mom")
+        assertTrue(phone.performed.isEmpty())
+        assertTrue("no clear answer" in llm.requests.last().user)
+        assertFalse("The owner said no" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `the model hears about earlier tasks before the goal`() = runTest {
+        val llm = ScriptedLlm(reply("done", """{"summary":"ok"}"""))
+        val earlier = listOf(PastTask("find book apps", "I found Reader and Library"))
+        AgentLoop(phone(screen(button("Open"))), llm, host, guard(), 25, earlier).run("open the first one")
+        val prompt = llm.requests.single().user
+        assertTrue(prompt.startsWith("Earlier tasks, oldest first:\n- \"find book apps\": I found Reader and Library\n\nGoal: open the first one"))
     }
 
     @Test

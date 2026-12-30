@@ -4,7 +4,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.delay
 
 class UiSettler(private val connection: AccessibilityConnection) {
-    suspend fun await(quietMillis: Long = 500, maxMillis: Long = 3_000) {
+    suspend fun await(quietMillis: Long = 300, maxMillis: Long = 3_000) {
         val start = SystemClock.uptimeMillis()
         while (true) {
             val now = SystemClock.uptimeMillis()

@@ -12,6 +12,14 @@ class YesNoTest {
     }
 
     @Test
+    fun `only a clear yes allows`() {
+        assertEquals(Decision.ALLOWED, YesNo.decide("yes"))
+        assertEquals(Decision.DENIED, YesNo.decide("нет"))
+        assertEquals(Decision.UNCLEAR, YesNo.decide("yes please"))
+        assertEquals(Decision.UNCLEAR, YesNo.decide(""))
+    }
+
+    @Test
     fun `anything longer or different does not count`() {
         listOf("", "yes please", "yes no", "yes yes", "oh yes", "да нет", "да да", "yesterday", "send it", "ok", "I said yes")
             .forEach { assertNull(it, YesNo.parse(it)) }

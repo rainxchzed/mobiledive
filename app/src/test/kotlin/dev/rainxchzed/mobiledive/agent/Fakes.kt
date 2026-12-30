@@ -11,6 +11,7 @@ import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.llm.ToolCall
 import dev.rainxchzed.mobiledive.safety.Confirmation
+import dev.rainxchzed.mobiledive.safety.Decision
 import dev.rainxchzed.mobiledive.safety.PhoneFacts
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
 import dev.rainxchzed.mobiledive.safety.SafetyRules
@@ -77,7 +78,7 @@ class FakeHost : AgentHost {
     var usage = TokenUsage()
     val said = mutableListOf<String>()
     var answer = "blue"
-    var allows = true
+    var decision = Decision.ALLOWED
     val confirmations = mutableListOf<Confirmation>()
     val paused = MutableStateFlow(false)
     override val corrections = MutableStateFlow(emptyList<String>())
@@ -102,8 +103,8 @@ class FakeHost : AgentHost {
 
     override suspend fun ask(question: String): String = answer
 
-    override suspend fun confirm(confirmation: Confirmation): Boolean {
+    override suspend fun confirm(confirmation: Confirmation): Decision {
         confirmations += confirmation
-        return allows
+        return decision
     }
 }
