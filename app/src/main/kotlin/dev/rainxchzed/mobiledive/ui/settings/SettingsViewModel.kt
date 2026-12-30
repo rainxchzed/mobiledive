@@ -11,6 +11,7 @@ import dev.rainxchzed.mobiledive.data.VoiceSettings
 import dev.rainxchzed.mobiledive.llm.BaseUrl
 import dev.rainxchzed.mobiledive.llm.ConnectionResult
 import dev.rainxchzed.mobiledive.llm.ConnectionTest
+import dev.rainxchzed.mobiledive.llm.OpenAiCompatibleClient
 import dev.rainxchzed.mobiledive.safety.SafetyRules
 import dev.rainxchzed.mobiledive.voice.RecognitionLanguages
 import dev.rainxchzed.mobiledive.voice.Speaker
@@ -42,6 +43,7 @@ data class SettingsState(
     val keyInput: String get() = keyField.text.toString()
     val keySaved: Boolean get() = saved.provider in saved.savedKeys
     val urlInvalid: Boolean get() = urlInput.isNotBlank() && BaseUrl.normalize(urlInput) == null
+    val suggestsModel: Boolean get() = BaseUrl.isOpenRouter(urlInput) && modelInput.trim() != OpenAiCompatibleClient.DEEPSEEK
     val canTest: Boolean
         get() = !testing && when (saved.provider) {
             Provider.ANTHROPIC -> keySaved || keyInput.isNotBlank()

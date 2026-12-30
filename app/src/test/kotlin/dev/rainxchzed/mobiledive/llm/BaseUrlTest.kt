@@ -32,6 +32,13 @@ class BaseUrlTest {
     }
 
     @Test
+    fun `knows OpenRouter in any spelling, and nothing that only looks like it`() {
+        listOf("https://openrouter.ai/api/v1", "https://OpenRouter.ai/api/v1/", "https://eu.openrouter.ai/api/v1").forEach { assertTrue(it, BaseUrl.isOpenRouter(it)) }
+        listOf("", "https://notopenrouter.ai/api/v1", "https://openrouter.ai.example.com", "https://example.com/openrouter.ai")
+            .forEach { assertFalse(it, BaseUrl.isOpenRouter(it)) }
+    }
+
+    @Test
     fun `tells the phone itself from the network around it`() {
         assertTrue(BaseUrl.isLocalNetwork("192.168.0.4"))
         assertFalse(BaseUrl.isLocalNetwork("127.0.0.1"))

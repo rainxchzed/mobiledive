@@ -144,6 +144,8 @@
     <string name="base_url_invalid">Enter a full https address. Plain http works for local addresses only.</string>
     <string name="model_name">Model name</string>
     <string name="model_name_note">As the provider writes it. The model must support function calling.</string>
+    <string name="model_suggestion">Use DeepSeek V4.1 Flash 1214</string>
+    <string name="model_suggestion_note">Suggested for OpenRouter: DeepSeek V4.1 Flash 1214. It answers fast, and Mobiledive lets it run only on hosts that OpenRouter lists as not storing your data.</string>
     <string name="test_connection">Test connection</string>
     <string name="testing">Testing</string>
     <string name="test_ok">It works. The test used %1$d tokens.</string>

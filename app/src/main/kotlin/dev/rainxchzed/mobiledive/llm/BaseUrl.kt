@@ -23,6 +23,9 @@ object BaseUrl {
         return trimmed.takeIf { safe && url.host.isNotBlank() && url.user == null }
     }
 
+    fun isOpenRouter(raw: String): Boolean =
+        normalize(raw)?.let { ".${Url(it).host}".endsWith(".openrouter.ai", ignoreCase = true) } ?: false
+
     fun isLocal(host: String): Boolean = isLoopback(host) || isLocalNetwork(host)
 
     fun isLoopback(host: String): Boolean = host == "localhost" || host == "[::1]" || octets(host)?.first() == 127

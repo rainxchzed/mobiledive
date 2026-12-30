@@ -131,6 +131,17 @@ class LlmClientsTest {
     }
 
     @Test
+    fun `DeepSeek thinks briefly and runs only on hosts that store nothing`() {
+        for (model in listOf(OpenAiCompatibleClient.DEEPSEEK, "${OpenAiCompatibleClient.DEEPSEEK}:nitro")) {
+            val body = sentTo("https://openrouter.ai/api/v1", model)
+            assertEquals("low", body["reasoning"]?.jsonObject?.get("effort")?.jsonPrimitive?.content)
+            assertEquals("""{"zdr":true,"order":["morph/fast","particle-ai/us/fast"]}""", body["provider"].toString())
+        }
+        assertNull(sentTo("https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.6")["provider"])
+        assertNull(sentTo("https://example.com/v1", OpenAiCompatibleClient.DEEPSEEK)["provider"])
+    }
+
+    @Test
     fun `broken arguments count as no call`() = runTest {
         val body = """{"choices":[{"message":{"tool_calls":[{"function":{"name":"tap","arguments":"{\"id\":"}}]}}]}"""
         assertNull(reply(compatible(body).next(request)).toolCall)

@@ -33,6 +33,7 @@ import dev.rainxchzed.mobiledive.R
 import dev.rainxchzed.mobiledive.data.Provider
 import dev.rainxchzed.mobiledive.llm.AnthropicClient
 import dev.rainxchzed.mobiledive.llm.ConnectionResult
+import dev.rainxchzed.mobiledive.llm.OpenAiCompatibleClient
 import dev.rainxchzed.mobiledive.ui.common.Note
 import dev.rainxchzed.mobiledive.ui.common.Section
 import dev.rainxchzed.mobiledive.ui.common.text
@@ -92,6 +93,17 @@ private fun ServerFields(state: SettingsState, onAction: (SettingsAction) -> Uni
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = Modifier.fillMaxWidth(),
     )
+    if (state.suggestsModel) ModelSuggestion(onAction)
+}
+
+@Composable
+private fun ModelSuggestion(onAction: (SettingsAction) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Note(stringResource(R.string.model_suggestion_note))
+        FilledTonalButton(onClick = { onAction(SettingsAction.OnModelChange(OpenAiCompatibleClient.DEEPSEEK)) }) {
+            Text(stringResource(R.string.model_suggestion))
+        }
+    }
 }
 
 @Composable

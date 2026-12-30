@@ -1,6 +1,5 @@
 package dev.rainxchzed.mobiledive.llm
 
-import io.ktor.http.Url
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,11 +28,19 @@ class OpenAiCompatibleClient(
     internal fun body(request: LlmRequest): JsonObject = buildJsonObject {
         put("model", model)
         put("tool_choice", "auto")
-        if (Url(baseUrl).host == OPENROUTER) {
+        if (BaseUrl.isOpenRouter(baseUrl)) {
             // Without a limit, OpenRouter reserves credit for a very long answer and refuses small balances.
             put("max_tokens", MAX_TOKENS)
+            val suggested = model.startsWith(DEEPSEEK, ignoreCase = true)
             // Picking the next tap needs little thought, and the default level makes every step slower.
-            if (model.startsWith("anthropic/")) putJsonObject("reasoning") { put("effort", "low") }
+            if (suggested || model.startsWith("anthropic/")) putJsonObject("reasoning") { put("effort", "low") }
+            // Many hosts serve this model, and some store or train on what they get. The order puts two fast ones first.
+            if (suggested) {
+                putJsonObject("provider") {
+                    put("zdr", true)
+                    putJsonArray("order") { FAST_HOSTS.forEach { add(it) } }
+                }
+            }
         }
         putJsonArray("messages") {
             add(message("system", request.system))
@@ -87,8 +94,10 @@ class OpenAiCompatibleClient(
         else -> null
     }
 
-    private companion object {
-        const val OPENROUTER = "openrouter.ai"
-        const val MAX_TOKENS = 8_000
+    companion object {
+        // The model that Mobiledive suggests on OpenRouter.
+        const val DEEPSEEK = "deepseek/deepseek-v4.1-flash-1214"
+        private val FAST_HOSTS = listOf("morph/fast", "particle-ai/us/fast")
+        private const val MAX_TOKENS = 8_000
     }
 }
