@@ -17,7 +17,7 @@ class AndroidRecognizers(
     private val names: SpokenNames,
     private val timer: VoiceTimer,
 ) : RecognizerFactory {
-    // Languages the on-device recognizer turned down, so later turns skip it at once.
+    // Languages the on-device recognizer turned down or failed with, so later turns skip it at once.
     private val notOnDevice = mutableSetOf<String>()
 
     override fun create(language: String, onEvent: (RecognizerEvent) -> Unit): Recognizer =
@@ -35,6 +35,8 @@ private class AndroidRecognizer(
     private var engine: SpeechRecognizer? = null
     private var onDevice = false
     private var patient = true
+    private var stopped = false
+    private var clientErrors = 0
 
     // Waits out long pauses, because letting go is what ends the turn.
     override fun start() {
@@ -52,12 +54,14 @@ private class AndroidRecognizer(
         if (microphone != PackageManager.PERMISSION_GRANTED) {
             return onEvent(RecognizerEvent.Failed(VoiceProblem.NO_PERMISSION))
         }
+        stopped = false
         val current = engine ?: create()?.also { engine = it }
             ?: return onEvent(RecognizerEvent.Failed(VoiceProblem.NO_RECOGNIZER))
         current.startListening(request())
     }
 
     override fun stop() {
+        stopped = true
         engine?.stopListening()
     }
 
@@ -97,7 +101,10 @@ private class AndroidRecognizer(
 
     private fun onError(code: Int) {
         DebugLog.write("Recognizer stopped with code $code, on device: $onDevice")
-        if (onDevice && code in LANGUAGE_ERRORS) {
+        clientErrors = if (code == SpeechRecognizer.ERROR_CLIENT) clientErrors + 1 else 0
+        // An on-device engine that can't start reports a client error every time.
+        val broken = clientErrors == MAX_CLIENT_ERRORS && !stopped
+        if (onDevice && (code in LANGUAGE_ERRORS || broken)) {
             notOnDevice += language
             close()
             return listen()
@@ -158,6 +165,7 @@ private class AndroidRecognizer(
     private companion object {
         const val PATIENCE_MILLIS = 10_000L
         const val MIN_SCORE = 0.7f
+        const val MAX_CLIENT_ERRORS = 2
 
         // These three constants arrived in Android 12.
         const val ERROR_SERVER_DISCONNECTED = 11

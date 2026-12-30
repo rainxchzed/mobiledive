@@ -32,7 +32,9 @@ import kotlinx.coroutines.withContext
 // The pill is on the screen exactly as long as a conversation is open.
 class PillWindow(service: AccessibilityService, private val conversation: Conversation) {
     private val manager = service.getSystemService(WindowManager::class.java)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // Not immediate, because a tap on the X must be over before its window goes.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val owner = WindowOwner()
     private val pill = PillView(service)
     private var visible = false
@@ -53,7 +55,7 @@ class PillWindow(service: AccessibilityService, private val conversation: Conver
     }
 
     fun destroy() {
-        if (visible) manager.removeView(pill)
+        if (visible) manager.removeViewImmediate(pill)
         visible = false
         scope.cancel()
         owner.destroy()
@@ -79,7 +81,8 @@ class PillWindow(service: AccessibilityService, private val conversation: Conver
         when {
             state.open && !visible -> manager.addView(pill, params)
             state.open -> manager.updateViewLayout(pill, params)
-            visible -> manager.removeView(pill)
+            // A plain removeView draws one more frame, and a button that is still animating crashes in it.
+            visible -> manager.removeViewImmediate(pill)
         }
         visible = state.open
     }

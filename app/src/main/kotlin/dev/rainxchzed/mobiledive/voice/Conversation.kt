@@ -242,7 +242,7 @@ class Conversation(
     }
 
     private suspend fun countDownAloud() {
-        val end = countDown(COUNTDOWN_SECONDS, onTick = { left -> own.update { it.copy(secondsLeft = left) } }) { onTalk ->
+        val end = countDown(COUNTDOWN_SECONDS, ::onTick) { onTalk ->
             countdown = onTalk
             try {
                 own.first { it.problem != null }
@@ -255,6 +255,11 @@ class Conversation(
             CountdownEnd.Cancelled -> runner.decide(Decision.DENIED)
             is CountdownEnd.Interrupted -> onInterrupted(Said(end.said.text, end.said.sure))
         }
+    }
+
+    // Android can take seconds to report that the screen went off.
+    private fun onTick(secondsLeft: Int) {
+        if (phone.isAwake()) own.update { it.copy(secondsLeft = secondsLeft) } else end()
     }
 
     private fun onInterrupted(said: Said) {

@@ -304,6 +304,8 @@ class ConversationTest {
         conversation {
             toCountdown()
             awake = false
+            pass(1_000)
+            assertFalse(state.open)
             pass(20_000)
             assertNothingSent()
         }
