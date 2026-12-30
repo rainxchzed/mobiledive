@@ -1,4 +1,10 @@
+<div align="center">
+
+<br/><img src="media-resources/app_icon.png" width="200" alt="Mobiledive app icon" />
+
 # Mobiledive
+
+</div>
 
 Mobiledive is an Android app that lets you control your phone by voice. Start a conversation, and a small pill at the top of the screen listens. Say what you want. A language model reads the screen through an accessibility service and taps, types, scrolls and swipes for you, one step at a time.
 
