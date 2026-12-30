@@ -1,45 +1,35 @@
 package dev.rainxchzed.mobiledive.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
-import dev.rainxchzed.mobiledive.ui.bubble.BubbleController
-import dev.rainxchzed.mobiledive.ui.bubble.BubbleWindows
+import dev.rainxchzed.mobiledive.ui.pill.PillWindow
+import dev.rainxchzed.mobiledive.voice.Conversation
 import org.koin.android.ext.android.inject
 
 class AgentAccessibilityService : AccessibilityService() {
     private val connection: AccessibilityConnection by inject()
-    private val controller: BubbleController by inject()
-    private var bubble: BubbleWindows? = null
+    private val conversation: Conversation by inject()
+    private var pill: PillWindow? = null
 
     override fun onServiceConnected() {
         connection.attach(this)
-        bubble = BubbleWindows(this, controller)
-        if (!isLocked()) showBubble()
-        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        pill = PillWindow(this, conversation)
+        ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.packageName != packageName) connection.onUiEvent()
+        if (event.packageName == packageName) return
+        connection.onUiEvent()
+        if (event.eventType in TOUCH_EVENTS) connection.onTouched()
     }
 
     override fun onInterrupt() = Unit
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        bubble?.onScreenChanged()
-    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         disconnect()
@@ -51,35 +41,29 @@ class AgentAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    // Runs an injected gesture with the bubble out of its way.
-    suspend fun <T> clearOfBubble(area: Rect, gesture: suspend () -> T): T =
-        bubble?.clearOf(area, gesture) ?: gesture()
+    // Runs an injected gesture with the pill out of its way.
+    suspend fun <T> clearOfPill(area: Rect, gesture: suspend () -> T): T =
+        pill?.clearOf(area, gesture) ?: gesture()
 
     private fun disconnect() {
         connection.detach(this)
-        val shown = bubble ?: return
-        bubble = null
-        unregisterReceiver(screenReceiver)
-        controller.shutDown()
+        val shown = pill ?: return
+        pill = null
+        unregisterReceiver(screenOff)
+        conversation.end()
         shown.destroy()
     }
 
-    private fun showBubble() {
-        controller.start()
-        bubble?.show()
+    // Nothing runs, listens or counts down on a phone that is asleep.
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = conversation.end()
     }
 
-    private fun isLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-
-    // Nothing runs or listens on a phone that is locked or asleep.
-    private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                controller.shutDown()
-                bubble?.hide()
-            } else if (!isLocked()) {
-                showBubble()
-            }
-        }
+    private companion object {
+        val TOUCH_EVENTS = setOf(
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+        )
     }
 }

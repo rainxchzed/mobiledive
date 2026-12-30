@@ -31,6 +31,7 @@ fun SafetyForm(words: List<String>, onAction: (SettingsAction) -> Unit, onOpenBl
     Section(stringResource(R.string.safety)) {
         Note(stringResource(R.string.safety_note))
         LinkRow(stringResource(R.string.risky_words), pluralStringResource(R.plurals.risky_words_note, words.size, words.size)) { editing = true }
+        Note(stringResource(R.string.risky_words_countdown))
         LinkRow(stringResource(R.string.blocked_apps), stringResource(R.string.blocked_apps_note), onOpenBlockedApps)
     }
     if (editing) {

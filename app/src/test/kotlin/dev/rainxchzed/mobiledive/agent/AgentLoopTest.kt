@@ -1,11 +1,14 @@
 package dev.rainxchzed.mobiledive.agent
 
 import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
+import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.llm.LlmError
 import dev.rainxchzed.mobiledive.llm.LlmReply
 import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.safety.Decision
+import dev.rainxchzed.mobiledive.safety.Said
+import dev.rainxchzed.mobiledive.safety.Way
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -220,6 +223,80 @@ class AgentLoopTest {
         assertTrue(phone.performed.isEmpty())
         assertTrue("no clear answer" in llm.requests.last().user)
         assertFalse("The owner said no" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `does not ask the same thing again after a no or silence`() = runTest {
+        for (decision in listOf(Decision.DENIED, Decision.UNCLEAR)) {
+            host.confirmations.clear()
+            host.decision = decision
+            val phone = phone(screen(button("Send")))
+            val send = reply("tap", """{"id":"n1"}""")
+            val again = reply("tap", """{"id":"n1","confirm_question":"Send it to Mom now?"}""")
+            val llm = ScriptedLlm(send, again, reply("done", """{"summary":"ok"}"""))
+            loop(phone, llm).run("text mom")
+            assertEquals(1, host.confirmations.size)
+            assertTrue(phone.performed.isEmpty())
+            assertTrue("already asked" in llm.requests.last().user)
+        }
+    }
+
+    @Test
+    fun `asks again once the owner said something new or the screen is another one`() = runTest {
+        host.decision = Decision.DENIED
+        val send = reply("tap", """{"id":"n1"}""")
+        // The reply to the second request is dropped, because the owner spoke meanwhile.
+        val llm = ScriptedLlm(send, send, send, reply("done", """{"summary":"ok"}"""))
+        llm.onRequest = { if (it == 2) host.corrections.value = listOf("ok, send it after all") }
+        loop(phone(screen(button("Send"))), llm).run("text mom")
+        assertEquals(2, host.confirmations.size)
+
+        host.confirmations.clear()
+        host.corrections.value = emptyList()
+        val dad = phone(screen(button("Send"), button("Mom")), screen(button("Send"), button("Dad")))
+        loop(dad, ScriptedLlm(send, send, reply("done", """{"summary":"ok"}"""))).run("text both")
+        assertEquals(2, host.confirmations.size)
+        assertTrue(dad.performed.isEmpty())
+    }
+
+    @Test
+    fun `does nothing when the chat or the text changed during the countdown`() = runTest {
+        val mom = chat("Mom", "On my way")
+        for (later in listOf(chat("Dad", "On my way"), chat("Mom", "On my way home"))) {
+            val phone = phone(mom, later)
+            val llm = ScriptedLlm(reply("tap", """{"id":"${mom.idOf("Send")}"}"""), reply("done", """{"summary":"ok"}"""))
+            val asked = guard(said = listOf(Said("text Mom on my way")))
+            AgentLoop(phone, llm, host, asked, 25).run("text Mom on my way")
+            assertEquals(Way.COUNTDOWN, host.confirmations.last().way)
+            assertTrue(phone.performed.isEmpty())
+            assertTrue("The screen changed during the countdown" in llm.requests.last().user)
+        }
+    }
+
+    @Test
+    fun `asks at every limit and goes on only after a yes`() = runTest {
+        host.goOn = true
+        val back = reply("back")
+        val outcome = loop(phone(first), ScriptedLlm(back, back, back, back, reply("done", """{"summary":"ok"}""")), maxSteps = 2).run("go back")
+        assertEquals(AgentOutcome.Finished("ok"), outcome)
+        assertEquals(listOf<Limit>(Limit.Steps(2), Limit.Steps(4)), host.limits)
+
+        host.goOn = false
+        host.tokensLeft = 0
+        val llm = ScriptedLlm(back)
+        assertEquals(AgentOutcome.OutOfTokens, loop(phone(first), llm).run("go back"))
+        assertTrue(llm.requests.isEmpty())
+    }
+
+    @Test
+    fun `a question after a password field waits for the owner to do it`() = runTest {
+        val login = screen(UiNode(className = "android.widget.EditText", hint = "Password", editable = true, password = true))
+        val ask = reply("ask_user", """{"question":"Please type your password and say done."}""")
+        val llm = ScriptedLlm(reply("type", """{"id":"n1","text":"hunter2"}"""), ask, reply("done", """{"summary":"ok"}"""))
+        val phone = phone(login)
+        loop(phone, llm).run("log in")
+        assertTrue(phone.performed.isEmpty())
+        assertEquals(listOf(true), host.handsOn)
     }
 
     @Test

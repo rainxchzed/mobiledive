@@ -8,7 +8,7 @@ class RiskyWords(words: List<String>) {
     }
 
     fun find(text: String): List<String> {
-        val tokens = tokens(text)
+        val tokens = words(text)
         return entries.filter { (_, wanted) -> tokens.windowed(wanted.size).any { matches(it, wanted) } }.map { it.first }
     }
 
@@ -18,14 +18,19 @@ class RiskyWords(words: List<String>) {
     }
 
     companion object {
-        // Words on one line mean the same thing.
-        private val meanings = listOf(
-            listOf("send", "отправ*", "послать", "пошли*"),
+        private val sending = listOf("send", "отправ*", "послать", "пошли*")
+        private val deleting =
+            listOf("delete", "remove", "move to trash", "move to bin", "move to recycle bin", "удал*", "стереть")
+        private val paying = listOf(
             listOf("pay", "payment", "оплат*", "заплат*", "платеж*"),
             listOf("buy", "purchase", "купить", "покупк*", "приобрести"),
             listOf("order", "заказать", "заказ"),
             listOf("transfer", "перевести", "перевод"),
-            listOf("delete", "remove", "удал*", "стереть"),
+        )
+
+        // Words in one list mean the same thing.
+        private val meanings = listOf(sending) + paying + listOf(
+            deleting,
             listOf("install", "установить", "установка"),
             listOf("uninstall", "деинсталл*"),
             listOf("publish", "post", "опублик*", "публик*"),
@@ -45,10 +50,17 @@ class RiskyWords(words: List<String>) {
             question.any { it in meaning }
         }
 
-        private val separators = Regex("""[^\p{L}\p{N}]+""")
+        fun isSending(word: String) = word in sending
 
-        private fun tokens(text: String) = text.lowercase().split(separators).filter { it.isNotEmpty() }.map(::fold)
+        fun isDeleting(word: String) = word in deleting
 
-        private fun fold(word: String) = word.replace('ё', 'е')
+        fun isPaying(word: String) = paying.any { word in it }
     }
 }
+
+private val separators = Regex("""[^\p{L}\p{N}]+""")
+
+// Lower case words without punctuation, so labels and speech can be compared.
+fun words(text: String): List<String> = text.lowercase().split(separators).filter { it.isNotEmpty() }.map(::fold)
+
+private fun fold(word: String) = word.replace('ё', 'е')

@@ -19,30 +19,33 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
-class Microphone(val allowed: Boolean, val ask: () -> Unit)
+class AppPermission(val allowed: Boolean, val ask: () -> Unit)
 
 @Composable
-fun rememberMicrophone(): Microphone {
+fun rememberMicrophone(): AppPermission = rememberPermission(Manifest.permission.RECORD_AUDIO)
+
+@Composable
+fun rememberPermission(permission: String): AppPermission {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    var allowed by remember { mutableStateOf(context.mayRecord()) }
+    var allowed by remember { mutableStateOf(context.has(permission)) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         allowed = granted
         // After two refusals Android stops asking, and only the app's settings page can change it.
         val canAskAgain = activity != null &&
-            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
         if (!granted && !canAskAgain) context.openAppSettings()
     }
     LifecycleResumeEffect(Unit) {
-        allowed = context.mayRecord()
+        allowed = context.has(permission)
         onPauseOrDispose {}
     }
-    return Microphone(allowed) { request.launch(Manifest.permission.RECORD_AUDIO) }
+    return AppPermission(allowed) { request.launch(permission) }
 }
 
 fun Context.openAppSettings() {
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 }
 
-private fun Context.mayRecord(): Boolean =
-    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+private fun Context.has(permission: String): Boolean =
+    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

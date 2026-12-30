@@ -1,6 +1,7 @@
 package dev.rainxchzed.mobiledive.ui.settings
 
 import android.Manifest
+import android.icu.text.NumberFormat
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rainxchzed.mobiledive.BuildConfig
 import dev.rainxchzed.mobiledive.R
+import dev.rainxchzed.mobiledive.data.AgentSettings
 import dev.rainxchzed.mobiledive.ui.common.BackTopBar
 import dev.rainxchzed.mobiledive.ui.common.Note
 import dev.rainxchzed.mobiledive.ui.common.ObserveAsEvents
@@ -83,7 +85,7 @@ fun SettingsScreen(
             ProviderForm(state, onAction)
             VoiceForm(state, onAction)
             SafetyForm(state.safety.words, onAction, onOpenBlockedApps)
-            StepLimit(state.saved.maxSteps, onChange = { onAction(SettingsAction.OnMaxStepsChange(it)) })
+            Limits(state.saved, onAction)
             if (BuildConfig.DEBUG) {
                 OutlinedButton(onClick = onOpenDebug) { Text(stringResource(R.string.debug_tools)) }
             }
@@ -92,17 +94,27 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun StepLimit(saved: Int, onChange: (Int) -> Unit) {
-    val slider = remember(saved) { SliderState(saved.toFloat(), 18, 5f..100f) }
-    Section(stringResource(R.string.max_steps)) {
-        Note(stringResource(R.string.max_steps_note, slider.value.roundToInt()))
+private fun Limits(saved: AgentSettings, onAction: (SettingsAction) -> Unit) {
+    val steps = remember(saved.maxSteps) { SliderState(saved.maxSteps.toFloat(), 18, 5f..100f) }
+    val budget = remember(saved.tokenBudget) { SliderState(saved.tokenBudget / BUDGET_UNIT.toFloat(), 18, 1f..20f) }
+    Section(stringResource(R.string.limits)) {
+        Note(stringResource(R.string.max_steps_note, steps.value.roundToInt()))
         Slider(
-            state = slider,
-            onValueChange = { slider.value = it },
-            onValueChangeFinished = { onChange(slider.value.roundToInt()) },
+            state = steps,
+            onValueChange = { steps.value = it },
+            onValueChangeFinished = { onAction(SettingsAction.OnMaxStepsChange(steps.value.roundToInt())) },
+        )
+        val tokens = budget.value.roundToInt() * BUDGET_UNIT
+        Note(stringResource(R.string.token_budget_note, NumberFormat.getIntegerInstance().format(tokens)))
+        Slider(
+            state = budget,
+            onValueChange = { budget.value = it },
+            onValueChangeFinished = { onAction(SettingsAction.OnTokenBudgetChange(budget.value.roundToInt() * BUDGET_UNIT)) },
         )
     }
 }
+
+private const val BUDGET_UNIT = 100_000
 
 @Preview
 @Composable

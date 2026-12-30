@@ -25,7 +25,7 @@ class Speaker(
     private val scope: CoroutineScope,
     settings: SettingsRepository,
     private val timer: VoiceTimer,
-) {
+) : SpeechOutput {
     private val preferences = settings.voice.stateIn(scope, SharingStarted.Eagerly, VoiceSettings())
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -42,10 +42,10 @@ class Speaker(
     private var stops = 0
 
     private val _speaking = MutableStateFlow(false)
-    val speaking = _speaking.asStateFlow()
+    override val speaking = _speaking.asStateFlow()
 
     // Starting the engine takes a second or so, and doing it early keeps that out of the first answer.
-    fun prepare() {
+    override fun prepare() {
         if (engine != null) return
         engine = TextToSpeech(context) { status ->
             scope.launch(Dispatchers.Main) {
@@ -58,30 +58,28 @@ class Speaker(
         }
     }
 
-    // Queues a line and returns at once.
-    fun say(text: String) {
+    override fun say(text: String) {
         scope.launch(Dispatchers.Main) { speak(text) }
     }
 
-    // Returns when the line was spoken, stopped, or could not be spoken.
-    suspend fun speak(text: String) = withContext(Dispatchers.Main) {
+    // A line that the owner stopped counts as spoken.
+    override suspend fun speak(text: String): Boolean = withContext(Dispatchers.Main) {
         val line = SpokenText.plain(text).take(TextToSpeech.getMaxSpeechInputLength())
-        if (line.isEmpty()) return@withContext
+        if (line.isEmpty()) return@withContext false
         val stopsBefore = stops
         prepare()
-        val engine = started.await() ?: return@withContext
-        if (stops != stopsBefore) return@withContext
+        val engine = started.await() ?: return@withContext false
+        if (stops != stopsBefore) return@withContext true
         val chosen = preferences.value
         val voice = VoicePicker.choose(options(), chosen.locale(), online = true, wanted = chosen.voice)
         val spoken = utter(engine, line, voice, chosen)
         // A voice that streams from a server can fail on a weak connection, so an offline one takes over.
-        if (!spoken && stops == stopsBefore && voice?.needsNetwork == true) {
-            utter(engine, line, VoicePicker.choose(options(), chosen.locale(), online = false, wanted = null), chosen)
-        }
+        if (spoken || stops != stopsBefore || voice?.needsNetwork != true) return@withContext spoken
+        utter(engine, line, VoicePicker.choose(options(), chosen.locale(), online = false, wanted = null), chosen)
     }
 
     // Playback ends before anything else happens. Call it on the main thread.
-    fun stop() {
+    override fun stop() {
         engine?.stop()
         stops++
         waiting.values.toList().forEach { it.complete(true) }

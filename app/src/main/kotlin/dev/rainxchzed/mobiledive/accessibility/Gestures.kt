@@ -45,7 +45,7 @@ class Gestures {
     private suspend fun stroke(service: AgentAccessibilityService, path: Path, millis: Long): Boolean {
         val area = RectF().also { path.computeBounds(it, true) }
         val touched = Rect().also(area::roundOut).apply { inset(-FINGER_PIXELS, -FINGER_PIXELS) }
-        return service.clearOfBubble(touched) { dispatch(service, path, millis) }
+        return service.clearOfPill(touched) { dispatch(service, path, millis) }
     }
 
     private suspend fun dispatch(service: AccessibilityService, path: Path, millis: Long): Boolean =

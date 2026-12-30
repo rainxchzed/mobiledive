@@ -1,17 +1,16 @@
 package dev.rainxchzed.mobiledive.agent
 
 import dev.rainxchzed.mobiledive.data.DebugLog
-import dev.rainxchzed.mobiledive.data.SettingsRepository
 import dev.rainxchzed.mobiledive.llm.LlmClient
-import dev.rainxchzed.mobiledive.llm.LlmClientFactory
 import dev.rainxchzed.mobiledive.llm.LlmError
 import dev.rainxchzed.mobiledive.llm.LlmRequest
 import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.safety.Confirmation
 import dev.rainxchzed.mobiledive.safety.Decision
-import dev.rainxchzed.mobiledive.safety.PhoneFactsReader
+import dev.rainxchzed.mobiledive.safety.OwnerWords
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
+import dev.rainxchzed.mobiledive.safety.Said
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -29,9 +28,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface UserPrompt {
-    data class Question(val text: String) : UserPrompt
+    data class Question(val text: String, val handsOn: Boolean = false) : UserPrompt
     data class Confirm(val confirmation: Confirmation) : UserPrompt
+    data class KeepGoing(val limit: Limit) : UserPrompt
 }
+
+// Tokens used in this conversation, and how many it may use before it has to ask.
+data class Spent(val tokens: Long = 0, val budget: Long = 0)
 
 data class RunState(
     val id: Int = 0,
@@ -41,7 +44,10 @@ data class RunState(
     val status: AgentStatus = AgentStatus.Idle,
     val steps: List<String> = emptyList(),
     val usage: TokenUsage = TokenUsage(),
+    val spent: Spent = Spent(),
     val prompt: UserPrompt? = null,
+    // Counts the prompts of this task, because the same one can come twice in a row.
+    val prompts: Int = 0,
     val outcome: AgentOutcome? = null,
     val endedAt: TimeMark? = null,
 )
@@ -49,9 +55,7 @@ data class RunState(
 class AgentRunner(
     private val scope: CoroutineScope,
     private val phone: Phone,
-    private val settings: SettingsRepository,
-    private val clients: LlmClientFactory,
-    private val facts: PhoneFactsReader,
+    private val setups: TaskSetups,
 ) {
     private val _state = MutableStateFlow(RunState())
     val state = _state.asStateFlow()
@@ -65,20 +69,44 @@ class AgentRunner(
     private var decision: CompletableDeferred<Decision>? = null
     private var corrections = MutableStateFlow(emptyList<String>())
 
+    // What the owner said themselves for this task, and for the one before it in the same conversation.
+    private var said = MutableStateFlow(emptyList<Said>())
+    private var saidBefore = emptyList<Said>()
+
+    // How many times the owner let this conversation go past its token budget.
+    private var extensions = 0
+
     // Lets the owner say "the first one" about what the last task found.
     private var earlier = emptyList<RunState>()
 
+    // A new conversation starts counting tokens from zero, and nothing said earlier counts as asked for.
     @Synchronized
-    fun start(goal: String) {
-        if (goal.isBlank() || _state.value.running) return
+    fun openConversation() {
+        if (_state.value.running) return
+        extensions = 0
+        said = MutableStateFlow(emptyList())
+        _state.update { it.copy(spent = Spent()) }
+    }
+
+    @Synchronized
+    fun start(goal: Said) {
+        if (goal.text.isBlank() || _state.value.running) return
         val id = _state.value.id + 1
         earlier = (earlier + _state.value).filter { run -> run.endedAt?.let { it.elapsedNow() < MEMORY } == true }.takeLast(MAX_EARLIER)
         val host = Host(id)
         corrections = host.corrections
-        _state.value = RunState(id = id, goal = goal.trim(), running = true, status = AgentStatus.ReadingScreen)
+        saidBefore = said.value
+        said = MutableStateFlow(listOf(goal))
+        _state.value = RunState(
+            id = id,
+            goal = goal.text.trim(),
+            running = true,
+            status = AgentStatus.ReadingScreen,
+            spent = _state.value.spent,
+        )
         job = scope.launch {
             val outcome = try {
-                execute(goal, host)
+                execute(goal.text, host)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -96,8 +124,9 @@ class AgentRunner(
         finish(_state.value.id, AgentOutcome.Stopped)
     }
 
-    fun answer(text: String) {
-        answer?.complete(text)
+    fun answer(answer: Said) {
+        said.update { it + answer }
+        this.answer?.complete(answer.text)
     }
 
     fun decide(answer: Decision) {
@@ -109,18 +138,20 @@ class AgentRunner(
 
     fun resume() = setPaused(false)
 
-    fun correct(text: String) {
-        corrections.update { it + text }
+    fun correct(correction: Said) {
+        said.update { it + correction }
+        corrections.update { it + correction.text }
         resume()
     }
 
     private fun setPaused(paused: Boolean) = _state.update { if (it.running) it.copy(paused = paused) else it }
 
     private suspend fun execute(goal: String, host: Host): AgentOutcome {
-        val config = settings.settings.first()
-        val client = clients.create(config) ?: return AgentOutcome.Failed(LlmError.NotConfigured)
-        val guard = SafetyGuard(settings.safety.first(), facts.read())
-        return AgentLoop(phone, timed(client), host, guard, config.maxSteps, earlier.map(::past)).run(goal)
+        val setup = setups.read() ?: return AgentOutcome.Failed(LlmError.NotConfigured)
+        host.setBudget(setup.tokenBudget)
+        val (now, before) = said to saidBefore
+        val guard = SafetyGuard(setup.rules, setup.facts) { OwnerWords(now.value, before) }
+        return AgentLoop(phone, timed(setup.client), host, guard, setup.maxSteps, earlier.map(::past)).run(goal)
     }
 
     private fun past(run: RunState) = PastTask(
@@ -150,10 +181,18 @@ class AgentRunner(
 
     private inner class Host(private val id: Int) : AgentHost {
         override val corrections = MutableStateFlow(emptyList<String>())
+        private var tokenBudget = 0
+
+        fun setBudget(tokens: Int) {
+            tokenBudget = tokens
+            updateRun(id) { it.copy(spent = it.spent.copy(budget = tokens * (1L + extensions))) }
+        }
 
         override fun onStatus(status: AgentStatus) = updateRun(id) { it.copy(status = status) }
 
-        override fun onUsage(usage: TokenUsage) = updateRun(id) { it.copy(usage = it.usage + usage) }
+        override fun onUsage(usage: TokenUsage) = updateRun(id) {
+            it.copy(usage = it.usage + usage, spent = it.spent.copy(tokens = it.spent.tokens + usage.total))
+        }
 
         override fun onStep(entry: String) {
             DebugLog.screen { entry }
@@ -170,14 +209,26 @@ class AgentRunner(
             return waits
         }
 
-        override suspend fun ask(question: String): String =
-            replyTo(UserPrompt.Question(question), CompletableDeferred<String>().also { answer = it })
+        override suspend fun ask(question: String, handsOn: Boolean): String =
+            replyTo(UserPrompt.Question(question, handsOn), CompletableDeferred<String>().also { answer = it })
 
         override suspend fun confirm(confirmation: Confirmation): Decision =
             replyTo(UserPrompt.Confirm(confirmation), CompletableDeferred<Decision>().also { decision = it })
 
+        override fun outOfTokens(): Boolean = _state.value.spent.let { it.tokens >= it.budget }
+
+        override suspend fun keepGoing(limit: Limit): Boolean {
+            val reply = replyTo(UserPrompt.KeepGoing(limit), CompletableDeferred<Decision>().also { decision = it })
+            if (reply != Decision.ALLOWED) return false
+            if (limit == Limit.Tokens) {
+                extensions++
+                setBudget(tokenBudget)
+            }
+            return true
+        }
+
         private suspend fun <T> replyTo(prompt: UserPrompt, reply: CompletableDeferred<T>): T {
-            updateRun(id) { it.copy(prompt = prompt) }
+            updateRun(id) { it.copy(prompt = prompt, prompts = it.prompts + 1) }
             return try {
                 reply.await()
             } finally {

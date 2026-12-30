@@ -146,4 +146,51 @@ class TalkSessionTest {
         assertEquals(Hearing.Nothing, silence.await())
         assertEquals(8_000L, currentTime)
     }
+
+    @Test
+    fun `an open mic reports every sentence and keeps listening`() = runTest {
+        val heard = mutableListOf<Talk>()
+        val open = async { session.converse("en-US") { heard += it } }
+        runCurrent()
+        hear(RecognizerEvent.Partial("open"))
+        hear(RecognizerEvent.Final("open the clock"))
+        hear(RecognizerEvent.Final("send it", sure = false))
+        hear(RecognizerEvent.Ended)
+        advanceTimeBy(200)
+        // Words without a final result are a guess.
+        hear(RecognizerEvent.Partial("go"))
+        hear(RecognizerEvent.Ended)
+        advanceTimeBy(200)
+        assertEquals(
+            listOf(
+                Talk.Hearing("open"),
+                Talk.Said("open the clock"),
+                Talk.Said("send it", sure = false),
+                Talk.Silence,
+                Talk.Hearing("go"),
+                Talk.Said("go", sure = false),
+            ),
+            heard,
+        )
+        assertEquals(5, recognizer.starts)
+        open.cancel()
+        runCurrent()
+        assertTrue(recognizer.closed)
+    }
+
+    @Test
+    fun `an open mic survives a short failure but not a lasting one`() = runTest {
+        val open = async { session.converse("en-US") {} }
+        runCurrent()
+        hear(RecognizerEvent.Failed(VoiceProblem.OFFLINE))
+        advanceTimeBy(1_001)
+        hear(RecognizerEvent.Partial("hi"))
+        repeat(2) {
+            hear(RecognizerEvent.Failed(VoiceProblem.OFFLINE))
+            advanceTimeBy(1_001)
+        }
+        assertFalse(open.isCompleted)
+        hear(RecognizerEvent.Failed(VoiceProblem.OFFLINE))
+        assertEquals(VoiceProblem.OFFLINE, open.await())
+    }
 }

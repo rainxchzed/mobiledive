@@ -26,7 +26,7 @@ class ScreenReader(private val context: Context, private val connection: Accessi
         )
     }
 
-    // Touching the bubble can make it the active window, so overlays and the keyboard are never the target.
+    // Touching the pill can make it the active window, so overlays and the keyboard are never the target.
     fun targetWindow(service: AgentAccessibilityService): AccessibilityWindowInfo? {
         val candidates = service.windows.filter {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM

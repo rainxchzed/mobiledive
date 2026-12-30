@@ -1,5 +1,6 @@
 package dev.rainxchzed.mobiledive.agent
 
+import dev.rainxchzed.mobiledive.accessibility.Bounds
 import dev.rainxchzed.mobiledive.accessibility.ScreenSerializer
 import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
@@ -12,9 +13,11 @@ import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.llm.ToolCall
 import dev.rainxchzed.mobiledive.safety.Confirmation
 import dev.rainxchzed.mobiledive.safety.Decision
+import dev.rainxchzed.mobiledive.safety.OwnerWords
 import dev.rainxchzed.mobiledive.safety.PhoneFacts
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
 import dev.rainxchzed.mobiledive.safety.SafetyRules
+import dev.rainxchzed.mobiledive.safety.Said
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -29,10 +32,33 @@ fun screen(vararg nodes: UiNode, packageName: String = "com.example", title: Str
 
 fun button(text: String) = UiNode(className = "android.widget.Button", text = text, clickable = true)
 
-fun guard(rules: SafetyRules = SafetyRules()) = SafetyGuard(
-    rules,
-    PhoneFacts("dev.rainxchzed.mobiledive", "Mobiledive", setOf("com.android.settings"), setOf("Accessibility", "Security")),
-)
+val phoneFacts =
+    PhoneFacts("dev.rainxchzed.mobiledive", "Mobiledive", setOf("com.android.settings"), setOf("Accessibility", "Security"))
+
+fun guard(rules: SafetyRules = SafetyRules(), said: List<Said> = emptyList(), before: List<Said> = emptyList()) =
+    SafetyGuard(rules, phoneFacts) { OwnerWords(said, before) }
+
+// A chat with the name at the top, one message in a list, a text field and a send button.
+fun chat(name: String, typed: String?, message: String = "See you soon", send: String = "Send"): ScreenSnapshot {
+    val root = UiNode(
+        className = "android.view.ViewGroup",
+        bounds = Bounds(0, 0, 1080, 2000),
+        children = listOf(
+            UiNode(className = "android.widget.TextView", text = name, bounds = Bounds(0, 100, 1080, 200)),
+            UiNode(
+                className = "androidx.recyclerview.widget.RecyclerView",
+                bounds = Bounds(0, 200, 1080, 1800),
+                children = listOf(UiNode(className = "android.widget.TextView", text = message, bounds = Bounds(0, 200, 1080, 300))),
+            ),
+            UiNode(className = "android.widget.EditText", text = typed, hint = "Message", editable = true, bounds = Bounds(0, 1800, 900, 1900)),
+            UiNode(className = "android.widget.Button", text = send, clickable = true, bounds = Bounds(900, 1800, 1080, 1900)),
+        ),
+    )
+    val serialized = ScreenSerializer.serialize("com.example.chat", "Chat", root)
+    return ScreenSnapshot("com.example.chat", "Chat", 1, null, root, serialized.text, serialized.nodes)
+}
+
+fun ScreenSnapshot.idOf(label: String): String = nodes.entries.first { it.value.label == label }.key
 
 fun call(name: String, arguments: String = "{}") = ToolCall(name, Json.parseToJsonElement(arguments).jsonObject)
 
@@ -101,7 +127,24 @@ class FakeHost : AgentHost {
         steps += entry
     }
 
-    override suspend fun ask(question: String): String = answer
+    var tokensLeft = Int.MAX_VALUE
+    val limits = mutableListOf<Limit>()
+    var goOn = false
+
+    override fun outOfTokens(): Boolean = usage.total >= tokensLeft
+
+    override suspend fun keepGoing(limit: Limit): Boolean {
+        limits += limit
+        if (goOn && limit == Limit.Tokens) tokensLeft = Int.MAX_VALUE
+        return goOn
+    }
+
+    val handsOn = mutableListOf<Boolean>()
+
+    override suspend fun ask(question: String, handsOn: Boolean): String {
+        this.handsOn += handsOn
+        return answer
+    }
 
     override suspend fun confirm(confirmation: Confirmation): Decision {
         confirmations += confirmation

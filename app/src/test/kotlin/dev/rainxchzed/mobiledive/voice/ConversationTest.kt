@@ -1,0 +1,467 @@
+package dev.rainxchzed.mobiledive.voice
+
+import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
+import dev.rainxchzed.mobiledive.agent.AgentAction
+import dev.rainxchzed.mobiledive.agent.AgentOutcome
+import dev.rainxchzed.mobiledive.agent.AgentRunner
+import dev.rainxchzed.mobiledive.agent.FakePhone
+import dev.rainxchzed.mobiledive.agent.Limit
+import dev.rainxchzed.mobiledive.agent.ScriptedLlm
+import dev.rainxchzed.mobiledive.agent.TaskSetup
+import dev.rainxchzed.mobiledive.agent.button
+import dev.rainxchzed.mobiledive.agent.chat
+import dev.rainxchzed.mobiledive.agent.idOf
+import dev.rainxchzed.mobiledive.agent.phoneFacts
+import dev.rainxchzed.mobiledive.agent.reply
+import dev.rainxchzed.mobiledive.agent.screen
+import dev.rainxchzed.mobiledive.safety.SafetyRules
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// The real conversation, runner, loop and guard. Only the phone, the model, the mic and the voice are fakes.
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationTest {
+    private class FakeMic : RecognizerFactory {
+        private var current: ((RecognizerEvent) -> Unit)? = null
+        val isOpen get() = current != null
+
+        override fun create(language: String, onEvent: (RecognizerEvent) -> Unit): Recognizer {
+            current = onEvent
+            return object : Recognizer {
+                override fun start() = Unit
+
+                override fun stop() = onEvent(RecognizerEvent.Ended)
+
+                override fun close() {
+                    if (current === onEvent) current = null
+                }
+            }
+        }
+
+        fun send(event: RecognizerEvent) = checkNotNull(current) { "the mic is closed" }(event)
+    }
+
+    private class FakeVoice(private val scope: CoroutineScope) : SpeechOutput {
+        override val speaking = MutableStateFlow(false)
+        val lines = mutableListOf<String>()
+        var works = true
+        private var line = CompletableDeferred<Unit>()
+
+        override fun prepare() = Unit
+
+        override fun say(text: String) {
+            scope.launch { speak(text) }
+        }
+
+        override suspend fun speak(text: String): Boolean {
+            if (!works) return false
+            lines += text
+            speaking.value = true
+            line = CompletableDeferred()
+            val timer = scope.launch {
+                delay(SPEECH_MILLIS)
+                line.complete(Unit)
+            }
+            line.await()
+            timer.cancel()
+            speaking.value = false
+            return true
+        }
+
+        override fun stop() {
+            line.complete(Unit)
+            speaking.value = false
+        }
+    }
+
+    private class Setting(val test: TestScope, screen: ScreenSnapshot, val llm: ScriptedLlm, maxSteps: Int, budget: Int) {
+        val phone = FakePhone(mutableListOf(screen))
+        val mic = FakeMic()
+        val voice = FakeVoice(test.backgroundScope)
+        var touchedAt = 0L
+        var awake = true
+        val runner = AgentRunner(test.backgroundScope, phone) { TaskSetup(llm, SafetyRules(), phoneFacts, maxSteps, budget) }
+        val conversation = Conversation(
+            scope = CoroutineScope(test.backgroundScope.coroutineContext + SupervisorJob(test.backgroundScope.coroutineContext.job)),
+            runner = runner,
+            voice = voice,
+            talk = TalkSession(mic),
+            cue = object : HoldCue {
+                override fun prepare() = Unit
+                override fun hold() = Unit
+                override fun play() = Unit
+                override fun letGo() = Unit
+            },
+            phone = object : OwnerPhone {
+                override fun onConversationStart() = Unit
+                override suspend fun language() = "en-US"
+                override fun now() = test.currentTime
+                override fun lastTouchAt() = touchedAt
+                override fun isAwake() = awake
+                override fun textOf(outcome: AgentOutcome) = (outcome as? AgentOutcome.Finished)?.summary ?: outcome.toString()
+                override fun textOf(limit: Limit) = "Go on?"
+            },
+        )
+        val state get() = conversation.state.value
+        val card get() = state.card
+
+        fun start() {
+            conversation.start()
+            test.runCurrent()
+        }
+
+        fun say(text: String, sure: Boolean = true) {
+            mic.send(RecognizerEvent.Partial(text))
+            test.runCurrent()
+            mic.send(RecognizerEvent.Final(text, sure))
+            test.runCurrent()
+        }
+
+        fun pass(millis: Long) {
+            test.advanceTimeBy(millis)
+            test.runCurrent()
+        }
+    }
+
+    private val chatWithMom = chat("Mom", "On my way")
+    private val done = reply("done", """{"summary":"Finished"}""")
+
+    private fun tap(screen: ScreenSnapshot, label: String) = reply("tap", """{"id":"${screen.idOf(label)}"}""")
+
+    private fun conversation(
+        screen: ScreenSnapshot = chatWithMom,
+        llm: ScriptedLlm = ScriptedLlm(tap(screen, "Send"), done),
+        maxSteps: Int = 100,
+        budget: Int = 500_000,
+        test: Setting.() -> Unit,
+    ) = runTest { Setting(this, screen, llm, maxSteps, budget).apply { start() }.test() }
+
+    private fun Setting.toCountdown() {
+        say("text Mom on my way")
+        assertEquals("Sending \"On my way\" to Mom.", voice.lines.single())
+        assertFalse(mic.isOpen)
+        assertTrue(card is Card.CountingDown)
+        pass(SPEECH_MILLIS)
+        assertEquals(5, (card as Card.CountingDown).secondsLeft)
+        assertTrue(mic.isOpen)
+    }
+
+    private fun Setting.assertNothingSent() = assertEquals(emptyList<AgentAction>(), phone.performed)
+
+    @Test
+    fun `dictate a message and say stop during the countdown`() = conversation {
+        toCountdown()
+        pass(4_000)
+        mic.send(RecognizerEvent.Partial("stop"))
+        pass(20_000)
+        assertNothingSent()
+        assertTrue("The owner cancelled it" in llm.requests.last().user)
+        assertTrue(state.open)
+    }
+
+    @Test
+    fun `dictate a message and tap cancel during the countdown`() = conversation {
+        toCountdown()
+        pass(4_900)
+        conversation.onDecision(allowed = false)
+        pass(20_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `cancel works while it is still being said back`() = conversation {
+        say("text Mom on my way")
+        conversation.onTouch()
+        conversation.onDecision(allowed = false)
+        pass(20_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `let a countdown finish`() = conversation {
+        toCountdown()
+        pass(4_999)
+        assertNothingSent()
+        pass(1)
+        assertEquals(listOf<AgentAction>(AgentAction.Tap(chatWithMom.idOf("Send"))), phone.performed)
+        assertEquals("Finished", voice.lines.last())
+    }
+
+    @Test
+    fun `sending something the owner did not ask for needs a yes`() = conversation {
+        say("read my last message from Mom")
+        assertTrue(card is Card.Confirming)
+        pass(SPEECH_MILLIS + 7_999)
+        assertNothingSent()
+        pass(1)
+        assertNothingSent()
+        assertTrue("no clear answer" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `a clear yes allows it`() = conversation {
+        say("read my last message from Mom")
+        pass(SPEECH_MILLIS + 3_000)
+        say("yes")
+        assertEquals(1, phone.performed.size)
+    }
+
+    @Test
+    fun `an unsure yes does not`() = conversation {
+        say("read my last message from Mom")
+        pass(SPEECH_MILLIS)
+        say("yes", sure = false)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `an unsure request asks instead of counting down`() = conversation {
+        say("text Mom on my way", sure = false)
+        pass(SPEECH_MILLIS)
+        assertTrue(card is Card.Confirming)
+    }
+
+    @Test
+    fun `a yes from before the question was asked does not count`() = conversation {
+        llm.onRequest = { if (it == 1) delay(2_000) }
+        say("read my last message from Mom")
+        pass(1_500)
+        mic.send(RecognizerEvent.Partial("yes"))
+        pass(3_000)
+        mic.send(RecognizerEvent.Final("yes"))
+        pass(3_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `ends after a minute without speech`() = conversation {
+        pass(30_000)
+        mic.send(RecognizerEvent.Ended)
+        pass(29_999)
+        assertTrue(state.open)
+        pass(1)
+        assertFalse(state.open)
+        assertFalse(mic.isOpen)
+    }
+
+    @Test
+    fun `speech starts the minute again and work does not count as silence`() = conversation {
+        llm.onRequest = { if (it == 1) delay(180_000) }
+        pass(50_000)
+        say("what does Mom say")
+        pass(179_000)
+        assertTrue(state.open)
+        assertTrue(state.running)
+    }
+
+    @Test
+    fun `an unanswered question ends the conversation and the task`() =
+        conversation(llm = ScriptedLlm(reply("ask_user", """{"question":"Which one?"}"""), done)) {
+            say("open my chat")
+            pass(SPEECH_MILLIS + 59_999)
+            assertTrue(state.open)
+            pass(1)
+            assertFalse(state.open)
+            assertFalse(runner.state.value.running)
+        }
+
+    @Test
+    fun `bye ends it, even during a countdown`() = conversation {
+        toCountdown()
+        say("bye")
+        pass(20_000)
+        assertFalse(state.open)
+        assertFalse(mic.isOpen)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `nothing is sent when the screen turns off during a countdown`() {
+        conversation {
+            toCountdown()
+            pass(3_000)
+            conversation.end()
+            pass(20_000)
+            assertNothingSent()
+            assertFalse(state.open)
+        }
+        // The same when the system is slow to report it.
+        conversation {
+            toCountdown()
+            awake = false
+            pass(20_000)
+            assertNothingSent()
+        }
+    }
+
+    @Test
+    fun `nothing is sent when the mic stops working during a countdown`() = conversation {
+        toCountdown()
+        mic.send(RecognizerEvent.Failed(VoiceProblem.NO_PERMISSION))
+        pass(20_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `asks instead of counting down when it could not be said back`() = conversation {
+        voice.works = false
+        say("text Mom on my way")
+        assertTrue(card is Card.Confirming)
+        pass(20_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `another text during the countdown stops it and corrects the task`() = conversation {
+        toCountdown()
+        say("make it running late")
+        pass(20_000)
+        assertNothingSent()
+        assertTrue("- make it running late" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `a tap silences the voice at once and opens the mic`() = conversation(llm = ScriptedLlm(done)) {
+        say("what time is it")
+        assertTrue(voice.speaking.value)
+        assertFalse(mic.isOpen)
+        conversation.onTouch()
+        conversation.onTap()
+        pass(0)
+        assertFalse(voice.speaking.value)
+        assertTrue(mic.isOpen)
+        assertTrue(card is Card.Result)
+    }
+
+    @Test
+    fun `holding is push to talk, and the open mic comes back afterwards`() = conversation(llm = ScriptedLlm(done)) {
+        conversation.onHold()
+        pass(0)
+        mic.send(RecognizerEvent.Partial("open the"))
+        mic.send(RecognizerEvent.Final("open the"))
+        pass(5_000)
+        assertTrue(llm.requests.isEmpty())
+        mic.send(RecognizerEvent.Final("clock"))
+        conversation.onRelease()
+        pass(0)
+        assertTrue("Goal: open the clock" in llm.requests.single().user)
+        pass(SPEECH_MILLIS)
+        assertTrue(mic.isOpen)
+    }
+
+    @Test
+    fun `holding stops the countdown while the owner talks`() = conversation {
+        toCountdown()
+        conversation.onHold()
+        pass(30_000)
+        assertNothingSent()
+        mic.send(RecognizerEvent.Final("no, don't"))
+        conversation.onRelease()
+        pass(20_000)
+        assertNothingSent()
+    }
+
+    @Test
+    fun `the task waits while the owner talks, takes the correction, and stops on stop`() = conversation(
+        screen = screen(button("Open")),
+        llm = ScriptedLlm(reply("back"), reply("back"), reply("back"), done),
+    ) {
+        llm.onRequest = { delay(1_000) }
+        say("find the first one")
+        mic.send(RecognizerEvent.Partial("no the"))
+        pass(10_000)
+        assertEquals(0, phone.performed.size)
+        mic.send(RecognizerEvent.Final("no the other one"))
+        pass(1_000)
+        assertTrue("- no the other one" in llm.requests.last().user)
+        say("stop")
+        assertFalse(state.running)
+        assertTrue(state.open)
+    }
+
+    @Test
+    fun `asks at the step limit and goes on after a yes`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), reply("back"), done), maxSteps = 2) {
+            say("go back twice")
+            assertEquals(Card.KeepGoing(Limit.Steps(2)), card)
+            assertEquals(2, phone.performed.size)
+            pass(SPEECH_MILLIS)
+            say("yes")
+            assertEquals("Finished", voice.lines.last())
+        }
+
+    @Test
+    fun `silence at the step limit stops the task`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back")), maxSteps = 2) {
+            say("go back")
+            pass(SPEECH_MILLIS + 8_000)
+            assertEquals(AgentOutcome.OutOfSteps(2), runner.state.value.outcome)
+            assertEquals(2, phone.performed.size)
+        }
+
+    @Test
+    fun `the token budget covers the whole conversation and starts over with a new one`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(done), budget = 200) {
+            say("one")
+            pass(20_000)
+            say("two")
+            pass(20_000)
+            assertEquals(220L, state.spent.tokens)
+            say("three")
+            assertEquals(Card.KeepGoing(Limit.Tokens), card)
+            assertEquals(2, llm.requests.size)
+            pass(SPEECH_MILLIS)
+            say("yes")
+            assertEquals(3, llm.requests.size)
+            assertEquals(400L, state.spent.budget)
+
+            conversation.end()
+            start()
+            assertEquals(0L, state.spent.tokens)
+            say("four")
+            assertEquals(4, llm.requests.size)
+        }
+
+    @Test
+    fun `paying is the owner's part, and the task goes on when they are done`() {
+        val shop = screen(button("Pay"))
+        conversation(shop, ScriptedLlm(tap(shop, "Pay"), done)) {
+            say("order it and pay")
+            pass(SPEECH_MILLIS)
+            assertTrue((card as Card.Asking).handsOn)
+            // Nobody talks while they pay, so touches keep it open.
+            repeat(4) {
+                pass(40_000)
+                touchedAt = test.currentTime
+            }
+            assertTrue(state.open)
+            say("done")
+            assertNothingSent()
+            assertTrue("""answered "done"""" in llm.requests.last().user)
+        }
+        conversation(shop, ScriptedLlm(tap(shop, "Pay"), done)) {
+            say("order it and pay")
+            pass(SPEECH_MILLIS + 60_000)
+            assertFalse(state.open)
+        }
+    }
+
+    private companion object {
+        const val SPEECH_MILLIS = 1_000L
+    }
+}

@@ -7,9 +7,9 @@ import dev.rainxchzed.mobiledive.R
 import dev.rainxchzed.mobiledive.agent.AgentOutcome
 import dev.rainxchzed.mobiledive.agent.AgentStatus
 import dev.rainxchzed.mobiledive.agent.GlobalKey
+import dev.rainxchzed.mobiledive.agent.Limit
 import dev.rainxchzed.mobiledive.agent.ScrollDirection
 import dev.rainxchzed.mobiledive.llm.LlmError
-import dev.rainxchzed.mobiledive.ui.bubble.BubbleNotice
 import dev.rainxchzed.mobiledive.voice.SpokenText
 import dev.rainxchzed.mobiledive.voice.VoiceProblem
 
@@ -42,23 +42,25 @@ fun AgentStatus.text(resources: Resources): String = when (this) {
 }
 
 @Composable
-fun BubbleNotice.text(): String = stringResource(
+fun VoiceProblem.text(): String = stringResource(
     when (this) {
-        BubbleNotice.HoldToTalk -> R.string.notice_hold_to_talk
-        BubbleNotice.NothingHeard -> R.string.notice_nothing_heard
-        is BubbleNotice.Problem -> when (problem) {
-            VoiceProblem.NO_PERMISSION -> R.string.voice_no_permission
-            VoiceProblem.NO_RECOGNIZER -> R.string.voice_no_recognizer
-            VoiceProblem.LANGUAGE -> R.string.voice_language
-            VoiceProblem.OFFLINE -> R.string.voice_offline
-            VoiceProblem.FAILED -> R.string.voice_failed
-        }
+        VoiceProblem.NO_PERMISSION -> R.string.voice_no_permission
+        VoiceProblem.NO_RECOGNIZER -> R.string.voice_no_recognizer
+        VoiceProblem.LANGUAGE -> R.string.voice_language
+        VoiceProblem.OFFLINE -> R.string.voice_offline
+        VoiceProblem.FAILED -> R.string.voice_failed
     },
 )
 
+fun Limit.text(resources: Resources): String = when (this) {
+    is Limit.Steps -> resources.getQuantityString(R.plurals.limit_steps, count, count)
+    Limit.Tokens -> resources.getString(R.string.limit_tokens)
+}
+
 fun AgentOutcome.text(resources: Resources): String = when (this) {
     is AgentOutcome.Finished -> SpokenText.plain(summary)
-    is AgentOutcome.OutOfSteps -> resources.getString(R.string.outcome_out_of_steps, steps)
+    is AgentOutcome.OutOfSteps -> resources.getQuantityString(R.plurals.outcome_out_of_steps, steps, steps)
+    AgentOutcome.OutOfTokens -> resources.getString(R.string.outcome_out_of_tokens)
     is AgentOutcome.Failed -> error.text(resources)
     AgentOutcome.Stopped -> resources.getString(R.string.outcome_stopped)
     AgentOutcome.ServiceOff -> resources.getString(R.string.outcome_service_off)

@@ -21,6 +21,7 @@ sealed interface AgentStatus {
 sealed interface AgentOutcome {
     data class Finished(val summary: String) : AgentOutcome
     data class OutOfSteps(val steps: Int) : AgentOutcome
+    data object OutOfTokens : AgentOutcome
     data class Failed(val error: LlmError) : AgentOutcome
     data object Stopped : AgentOutcome
     data object ServiceOff : AgentOutcome

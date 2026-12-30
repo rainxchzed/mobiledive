@@ -27,8 +27,11 @@ data class PhoneFacts(
     val protectedPages: Set<String>,
 )
 
+// Ask waits for a yes, a countdown goes ahead unless the owner objects, and some things only the owner may do.
+enum class Way { ASK, COUNTDOWN, OWNER }
+
 // The fact is written by the app and always shown, because the model wrote the question.
-data class Confirmation(val question: String, val fact: String)
+data class Confirmation(val question: String, val fact: String, val way: Way = Way.ASK)
 
 sealed interface Verdict {
     data object Allow : Verdict
@@ -36,8 +39,20 @@ sealed interface Verdict {
     data class Refuse(val reason: String) : Verdict
 }
 
-class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts) {
+class SafetyGuard(
+    private val rules: SafetyRules,
+    private val phone: PhoneFacts,
+    ownerWords: () -> OwnerWords = { OwnerWords(emptyList()) },
+) {
     private val risky = RiskyWords(rules.words)
+    private val saidBack = SaidBack(ownerWords)
+
+    // What the owner already had a countdown for. Doing it again needs a yes.
+    private val countedDown = mutableSetOf<String>()
+
+    fun onCountedDown(confirmation: Confirmation) {
+        countedDown += confirmation.question
+    }
 
     // Blocked screens never reach the provider: the text is replaced and there is nothing left to tap.
     fun visible(screen: ScreenSnapshot): ScreenSnapshot {
@@ -66,7 +81,7 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         if (screen.hidden) return if (leaves(action)) Verdict.Allow else Verdict.Refuse("You can't act on this screen")
         val node = action.targetId?.let(screen.nodes::get) ?: return Verdict.Allow
         return when (action) {
-            is AgentAction.Tap, is AgentAction.LongPress -> checkTap(node, screen, question)
+            is AgentAction.Tap, is AgentAction.LongPress -> checkTap(action, node, screen, question)
             is AgentAction.Type -> checkTyping(action, node.field(), screen, question)
             else -> Verdict.Allow
         }
@@ -78,7 +93,7 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         else -> false
     }
 
-    private fun checkTap(node: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
+    private fun checkTap(action: AgentAction, node: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
         val target = node.clickTarget() ?: node
         if (screen.packageName in phone.settingsPackages && leadsToProtectedPage(target)) {
             return Verdict.Refuse("Only the owner may change accessibility, security and ${phone.ownLabel} settings")
@@ -86,19 +101,35 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         val matches = actionLabels(node, target).flatMap(risky::find).distinct()
         if (matches.isEmpty()) return Verdict.Allow
         val name = ScreenSerializer.clean(node.readableName() ?: target.readableName().orEmpty())
-        return confirm("Tap \"$name\" in ${screen.appLabel}", matches, question)
+        val told = if (action is AgentAction.Tap) asTold(matches, screen, actionLabels(node, target)) { saidBack.typedMessage(screen, ::isSearch) } else null
+        return confirm("Tap \"$name\" in ${screen.appLabel}", matches, question, told)
     }
 
     private fun checkTyping(action: AgentAction.Type, field: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
         if (field.password) return Verdict.Refuse("This is a password field. Ask the owner to type it themselves")
         if (!action.submit || !mayEnterSend(action.text, field, screen)) return Verdict.Allow
-        return confirm("Type \"${ScreenSerializer.clean(action.text)}\" and press Enter in ${screen.appLabel}", listOf("send"), question)
+        val fact = "Type \"${ScreenSerializer.clean(action.text)}\" and press Enter in ${screen.appLabel}"
+        // An amount next to a pay button is a payment.
+        val pays = if (action.text.any(Char::isLetter)) emptyList() else riskyButtons(screen).filter(RiskyWords::isPaying)
+        if (pays.isNotEmpty()) return confirm(fact, pays, question, told = null)
+        return confirm(fact, listOf("send"), question, asTold(listOf("send"), screen, emptyList()) { action.text })
     }
 
     // The model's own words are used only when they say what the label says.
-    private fun confirm(fact: String, matches: List<String>, question: String?): Verdict {
+    private fun confirm(fact: String, matches: List<String>, question: String?, told: String?): Verdict {
+        if (matches.any(RiskyWords::isPaying)) {
+            return Verdict.Confirm(Confirmation("Payments are your part. $fact yourself if you want to, then say done.", fact, Way.OWNER))
+        }
+        if (told != null && told !in countedDown) return Verdict.Confirm(Confirmation(told, fact, Way.COUNTDOWN))
         val honest = question?.takeIf { it.length <= MAX_QUESTION && RiskyWords.explains(risky.find(it), matches) }
         return Verdict.Confirm(Confirmation(honest ?: "$fact?", fact))
+    }
+
+    // Says back what will happen when the owner asked for exactly this, and is null when they didn't.
+    private fun asTold(matches: List<String>, screen: ScreenSnapshot, labels: List<String>, message: () -> String?): String? = when {
+        matches.all(RiskyWords::isSending) && labels.flatMap(::words).all { it in plainSend } -> saidBack.send(screen, message())
+        matches.all(RiskyWords::isDeleting) -> saidBack.delete(screen)
+        else -> null
     }
 
     private fun actionLabels(node: UiNode, target: UiNode): List<String> {
@@ -113,11 +144,18 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
 
     // Enter usually sends text that has words in it. A bare number, such as a page to jump to, needs a sign of sending.
     private fun mayEnterSend(text: String, field: UiNode, screen: ScreenSnapshot): Boolean {
-        val names = listOfNotNull(field.label, field.hint, field.idWords, field.description)
-        if (names.any { searchWords.find(it).isNotEmpty() }) return false
-        if (text.any(Char::isLetter) || names.any { messageWords.find(it).isNotEmpty() }) return true
-        return screen.nodes.values.any { node -> node.clickTarget()?.let { actionLabels(node, it) }.orEmpty().any { risky.find(it).isNotEmpty() } }
+        if (isSearch(field)) return false
+        if (text.any(Char::isLetter) || namesOf(field).any { messageWords.find(it).isNotEmpty() }) return true
+        return riskyButtons(screen).isNotEmpty()
     }
+
+    private fun isSearch(field: UiNode) = namesOf(field).any { searchWords.find(it).isNotEmpty() }
+
+    private fun namesOf(field: UiNode) = listOfNotNull(field.label, field.hint, field.idWords, field.description)
+
+    private fun riskyButtons(screen: ScreenSnapshot): List<String> = screen.nodes.values
+        .flatMap { node -> node.clickTarget()?.let { actionLabels(node, it) }.orEmpty() }
+        .flatMap(risky::find)
 
     private fun isProtectedPage(screen: ScreenSnapshot): Boolean {
         if (screen.packageName !in phone.settingsPackages) return false
@@ -138,6 +176,7 @@ class SafetyGuard(private val rules: SafetyRules, private val phone: PhoneFacts)
         const val MAX_LABELS = 4
         const val MAX_WORDS = 3
         const val MAX_QUESTION = 140
+        val plainSend = setOf("send", "message", "sms", "mms", "text", "now", "btn", "button", "icon", "image", "view", "chat")
         val camelCase = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
         val messageWords = RiskyWords(listOf("message*", "chat*", "comment*", "reply", "сообщени*", "коммент*", "ответ*"))
         val searchWords = RiskyWords(listOf("search*", "find", "url*", "address", "omnibox", "поиск*", "искать", "найти", "адрес"))

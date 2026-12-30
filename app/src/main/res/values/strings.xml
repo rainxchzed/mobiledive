@@ -26,17 +26,18 @@
     <string name="setup_restricted_text">Android 13 and newer block accessibility for apps installed outside Google Play until you allow it:\n\n1. Try to turn Mobiledive on once, and close the message.\n2. Open app info below, tap the menu in the top corner, and pick Allow restricted settings.\n3. Come back and turn Mobiledive on.\n\nOn some phones the option is on the page itself. If you can\'t find it, do step 1 first.</string>
     <string name="setup_restricted_open">Open app info</string>
     <string name="setup_microphone_title">Talk to it</string>
-    <string name="setup_microphone_text">Hold the round button to talk and let go to send. Your phone\'s speech recognition turns your voice into text, and may use the internet for that. You can also type every task.</string>
+    <string name="setup_microphone_text">You talk to Mobiledive in a conversation that you start and end. The microphone is on during the conversation and at no other time. Your phone\'s speech recognition turns your voice into text, and may use the internet for that. You can also type every task.</string>
     <string name="setup_microphone_allow">Allow microphone</string>
-    <string name="home_goal_label">What should your phone do?</string>
+    <string name="home_start_conversation">Start conversation</string>
+    <string name="home_conversation_note">The app closes, and a small pill at the top of the screen listens. Say bye or tap the X to end it. It also ends after a minute of silence.</string>
+    <string name="home_goal_label">Or type a task</string>
     <string name="home_goal_hint">Turn on dark mode</string>
     <string name="home_service_off">The accessibility service is off, so Mobiledive can\'t see or tap anything.</string>
     <string name="home_turn_on">Turn on</string>
     <string name="home_no_provider">Add a provider and an API key to run tasks.</string>
     <string name="home_open_settings">Open settings</string>
-    <string name="home_microphone_off">The microphone is off, so you can only type tasks.</string>
+    <string name="home_microphone_off">The microphone is off, so you can only type tasks and answers.</string>
     <string name="home_allow">Allow</string>
-    <string name="home_voice_hint">Or hold the bubble in any app and say it.</string>
     <string name="home_answer_hint">Your answer</string>
     <string name="home_steps">Steps</string>
     <string name="home_tokens">%1$s tokens used: %2$s in, %3$s out</string>
@@ -59,20 +60,34 @@
     <string name="status_opening">Opening %1$s</string>
 
     <string name="close">Close</string>
-    <string name="bubble_talk">Hold to talk</string>
-    <string name="bubble_silence">Stop speaking</string>
-    <string name="bubble_listening">Listening</string>
-    <string name="bubble_got_it">One moment</string>
-    <string name="bubble_answer_hint">Hold the mic to answer</string>
-    <string name="bubble_type">Type an answer</string>
-    <string name="bubble_continue">Continue</string>
-    <string name="bubble_continue_answer">Done, please continue</string>
-    <string name="bubble_say_yes_or_no">Say yes or no, or tap a button</string>
-    <string name="bubble_tap_to_decide">Tap a button to decide</string>
-    <string name="bubble_allow">Allow</string>
-    <string name="bubble_deny">Deny</string>
-    <string name="notice_hold_to_talk">Hold the mic while you talk, then let go.</string>
-    <string name="notice_nothing_heard">I didn\'t hear anything. Hold the mic while you talk.</string>
+    <string name="pill_talk">Talk</string>
+    <string name="pill_end">End conversation</string>
+    <string name="pill_stop_task">Stop this task</string>
+    <string name="pill_listening">Listening</string>
+    <string name="pill_hearing">Hearing you</string>
+    <string name="pill_speaking">Speaking, tap to stop</string>
+    <string name="pill_mic_off">Not listening</string>
+    <string name="pill_tokens">%1$s/%2$s tokens</string>
+    <plurals name="pill_steps">
+        <item quantity="one">%1$d step, %2$s</item>
+        <item quantity="other">%1$d steps, %2$s</item>
+    </plurals>
+    <string name="pill_answer_hint">Say your answer</string>
+    <string name="pill_type">Type an answer</string>
+    <string name="pill_done">Done</string>
+    <string name="pill_done_hint">Tap this or say done</string>
+    <string name="pill_done_answer">Done, please continue</string>
+    <string name="pill_say_yes_or_no">Say yes or no</string>
+    <string name="pill_allow">Allow</string>
+    <string name="pill_deny">Deny</string>
+    <string name="pill_go_on">Go on</string>
+    <string name="pill_stop_here">Stop here</string>
+    <string name="pill_cancel">Cancel</string>
+    <plurals name="pill_seconds_left">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+    <string name="pill_nothing_heard">I didn\'t hear anything. Hold the pill while you talk.</string>
     <string name="voice_no_permission">Allow the microphone in Mobiledive, so I can hear you.</string>
     <string name="voice_no_recognizer">This phone has no speech recognition. Type your task in the app.</string>
     <string name="voice_language">Speech recognition doesn\'t know this language. Pick another one in settings.</string>
@@ -80,7 +95,16 @@
     <string name="voice_failed">Speech recognition stopped working. Try again.</string>
 
     <string name="outcome_stopped">Stopped.</string>
-    <string name="outcome_out_of_steps">I ran out of steps after %1$d. You can raise the limit in settings.</string>
+    <plurals name="outcome_out_of_steps">
+        <item quantity="one">I stopped after %1$d step.</item>
+        <item quantity="other">I stopped after %1$d steps.</item>
+    </plurals>
+    <string name="outcome_out_of_tokens">I stopped, because the token budget of this conversation is used up.</string>
+    <plurals name="limit_steps">
+        <item quantity="one">I\'ve used %1$d step and I\'m not done yet. Should I go on?</item>
+        <item quantity="other">I\'ve used %1$d steps and I\'m not done yet. Should I go on?</item>
+    </plurals>
+    <string name="limit_tokens">The token budget of this conversation is used up. Should I go on?</string>
     <string name="outcome_service_off">The accessibility service is off. Turn it on and try again.</string>
     <string name="outcome_no_action">The model kept answering without choosing an action. Try again, or pick another model.</string>
     <string name="outcome_crashed">Something went wrong inside Mobiledive, so the task stopped.</string>
@@ -131,10 +155,14 @@
     <string name="voice_none">No voice is installed for this language.</string>
     <string name="speech_rate">Speech rate: %1$s</string>
     <string name="voice_try">Play a sample</string>
+    <string name="voice_contacts_off">Allow contacts, and your phone\'s speech recognition will know the names in them. This is optional. The names go to the speech recognition of your phone, and never to your AI provider.</string>
+    <string name="voice_contacts_on">Your phone\'s speech recognition knows the names in your contacts.</string>
+    <string name="voice_contacts_allow">Allow contacts</string>
     <string name="voice_sample">This is how I will sound.</string>
     <string name="safety">Safety</string>
     <string name="safety_note">Mobiledive never types into password fields, and never acts in accessibility settings, security settings or its own settings.</string>
     <string name="risky_words">Words that need your OK</string>
+    <string name="risky_words_countdown">When you asked for exactly that message or deletion yourself, it counts down from five instead, so that you can cancel. Payments are always your part.</string>
     <plurals name="risky_words_note">
         <item quantity="one">The agent asks you before it taps anything with this %1$d word</item>
         <item quantity="other">The agent asks you before it taps anything with one of these %1$d words</item>
@@ -147,7 +175,8 @@
     <string name="blocked_apps_explain">The agent can\'t open, read or tap in the apps you turn on here. Banking, payment and password apps it recognizes start out blocked. Check that yours are.</string>
     <string name="blocked_apps_search">Search apps</string>
     <string name="blocked_apps_always">Always blocked</string>
-    <string name="max_steps">Step limit</string>
-    <string name="max_steps_note">A task stops after %1$d steps</string>
+    <string name="limits">Limits</string>
+    <string name="max_steps_note">Asks you before it goes past %1$d steps in one task</string>
+    <string name="token_budget_note">Asks you before it goes past %1$s tokens in one conversation</string>
     <string name="debug_tools">Debug tools</string>
 </resources>

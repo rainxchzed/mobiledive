@@ -15,21 +15,22 @@ import kotlin.math.min
 import kotlin.math.sin
 
 // The sound is made up front and kept ready, so nothing has to load when the owner lets go.
-class ReleaseCue(context: Context, private val timer: VoiceTimer) {
+class ReleaseCue(context: Context, private val timer: VoiceTimer) : HoldCue {
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val marks = HandlerThread("release-cue").apply { start() }
     private val sound by lazy { createTrack(blip()).apply { reportStart() } }
     private val silence by lazy { createTrack(ShortArray(NOTE_SAMPLES)).apply { setLoopPoints(0, NOTE_SAMPLES, FOREVER) } }
 
-    fun prepare() {
+    override fun prepare() {
         sound
         silence
     }
 
     // An idle audio output needs hundreds of milliseconds to wake up, so silence keeps it awake during the hold.
-    fun hold() = silence.play()
+    override fun hold() = silence.play()
 
-    fun play() {
+    override fun play() {
+        timer.released()
         sound.stop()
         sound.reloadStaticData()
         sound.play()
@@ -37,7 +38,7 @@ class ReleaseCue(context: Context, private val timer: VoiceTimer) {
         letGo()
     }
 
-    fun letGo() = silence.pause()
+    override fun letGo() = silence.pause()
 
     private fun vibrate() {
         val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

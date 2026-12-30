@@ -12,6 +12,11 @@ class AccessibilityConnection {
     var lastUiEventAt: Long = 0
         private set
 
+    // When something was typed, scrolled or opened. While the agent waits, only the owner does that.
+    @Volatile
+    var lastTouchAt: Long = 0
+        private set
+
     fun attach(service: AgentAccessibilityService) {
         _service.value = service
     }
@@ -22,5 +27,9 @@ class AccessibilityConnection {
 
     fun onUiEvent() {
         lastUiEventAt = SystemClock.uptimeMillis()
+    }
+
+    fun onTouched() {
+        lastTouchAt = SystemClock.uptimeMillis()
     }
 }

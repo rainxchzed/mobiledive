@@ -1,5 +1,7 @@
 package dev.rainxchzed.mobiledive.ui.settings
 
+import android.Manifest
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.rainxchzed.mobiledive.R
 import dev.rainxchzed.mobiledive.ui.common.Note
 import dev.rainxchzed.mobiledive.ui.common.Section
+import dev.rainxchzed.mobiledive.ui.common.rememberPermission
 import java.util.Locale
 
 @Composable
@@ -43,7 +46,16 @@ fun VoiceForm(state: SettingsState, onAction: (SettingsAction) -> Unit) {
         OutlinedButton(onClick = { onAction(SettingsAction.OnSampleClick(sample)) }, enabled = state.voices.isNotEmpty()) {
             Text(stringResource(R.string.voice_try))
         }
+        // Older versions of Android have no way to tell the recognizer which names to expect.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ContactNames()
     }
+}
+
+@Composable
+private fun ContactNames() {
+    val contacts = rememberPermission(Manifest.permission.READ_CONTACTS)
+    Note(stringResource(if (contacts.allowed) R.string.voice_contacts_on else R.string.voice_contacts_off))
+    if (!contacts.allowed) OutlinedButton(onClick = contacts.ask) { Text(stringResource(R.string.voice_contacts_allow)) }
 }
 
 @Composable

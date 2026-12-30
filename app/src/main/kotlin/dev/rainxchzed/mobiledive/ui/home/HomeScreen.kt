@@ -3,6 +3,7 @@ package dev.rainxchzed.mobiledive.ui.home
 import android.content.Intent
 import android.icu.text.NumberFormat
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import dev.rainxchzed.mobiledive.llm.TokenUsage
 import dev.rainxchzed.mobiledive.ui.common.AppIconButton
 import dev.rainxchzed.mobiledive.ui.common.Note
 import dev.rainxchzed.mobiledive.ui.common.NoticeCard
+import dev.rainxchzed.mobiledive.ui.common.ObserveAsEvents
 import dev.rainxchzed.mobiledive.ui.common.Section
 import dev.rainxchzed.mobiledive.ui.common.rememberMicrophone
 import dev.rainxchzed.mobiledive.ui.common.text
@@ -58,7 +60,13 @@ import org.koin.androidx.compose.koinViewModel
 fun HomeRoot(onOpenSettings: () -> Unit, viewModel: HomeViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val microphone = rememberMicrophone()
+    ObserveAsEvents(viewModel.events) { event ->
+        when (event) {
+            HomeEvent.LeaveApp -> activity?.moveTaskToBack(true)
+        }
+    }
     HomeScreen(
         state = state,
         microphoneOn = microphone.allowed,
@@ -104,7 +112,8 @@ fun HomeScreen(
             if (!microphoneOn) {
                 NoticeCard(stringResource(R.string.home_microphone_off), stringResource(R.string.home_allow), onAllowMicrophone)
             }
-            GoalInput(state, showVoiceHint = microphoneOn && state.serviceOn, onAction)
+            ConversationButton(state, microphoneOn, onAllowMicrophone, onAction)
+            GoalInput(state, onAction)
             RunPanel(state, onAction)
             if (state.run.steps.isNotEmpty()) StepList(state.run.steps)
         }
@@ -112,16 +121,41 @@ fun HomeScreen(
 }
 
 @Composable
-private fun GoalInput(state: HomeState, showVoiceHint: Boolean, onAction: (HomeAction) -> Unit) {
+private fun ConversationButton(
+    state: HomeState,
+    microphoneOn: Boolean,
+    onAllowMicrophone: () -> Unit,
+    onAction: (HomeAction) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.home_goal_label), style = MaterialTheme.typography.headlineSmall)
+        Button(
+            onClick = { if (microphoneOn || state.talking) onAction(HomeAction.OnConversationClick) else onAllowMicrophone() },
+            enabled = state.canTalk,
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+        ) {
+            Icon(painterResource(if (state.talking) R.drawable.ic_close else R.drawable.ic_mic), contentDescription = null)
+            Text(
+                text = stringResource(if (state.talking) R.string.pill_end else R.string.home_start_conversation),
+                modifier = Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        Note(stringResource(R.string.home_conversation_note))
+    }
+}
+
+@Composable
+private fun GoalInput(state: HomeState, onAction: (HomeAction) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.home_goal_label), style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = state.goal,
             onValueChange = { onAction(HomeAction.OnGoalChange(it)) },
             placeholder = { Text(stringResource(R.string.home_goal_hint)) },
             textStyle = MaterialTheme.typography.bodyLarge,
             shape = MaterialTheme.shapes.large,
-            minLines = 3,
+            minLines = 2,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -134,12 +168,11 @@ private fun GoalInput(state: HomeState, showVoiceHint: Boolean, onAction: (HomeA
                 Text(stringResource(R.string.stop), Modifier.padding(start = 8.dp))
             }
         } else {
-            Button(
+            FilledTonalButton(
                 onClick = { onAction(HomeAction.OnRunClick) },
                 enabled = state.canRun,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) { Text(stringResource(R.string.run)) }
-            if (showVoiceHint) Note(stringResource(R.string.home_voice_hint))
         }
     }
 }

@@ -27,10 +27,12 @@ data class AgentSettings(
     val compatibleUrl: String = "",
     val compatibleModel: String = "",
     val maxSteps: Int = DEFAULT_MAX_STEPS,
+    val tokenBudget: Int = DEFAULT_TOKEN_BUDGET,
     val savedKeys: Set<Provider> = emptySet(),
 ) {
     companion object {
-        const val DEFAULT_MAX_STEPS = 25
+        const val DEFAULT_MAX_STEPS = 100
+        const val DEFAULT_TOKEN_BUDGET = 500_000
     }
 }
 
@@ -67,6 +69,8 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setCompatibleModel(model: String) = put(COMPATIBLE_MODEL, model)
 
     suspend fun setMaxSteps(steps: Int) = put(MAX_STEPS, steps)
+
+    suspend fun setTokenBudget(tokens: Int) = put(TOKEN_BUDGET, tokens)
 
     // A voice belongs to a language, so changing the language goes back to the automatic voice.
     suspend fun setVoiceLanguage(tag: String?) {
@@ -121,6 +125,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             compatibleUrl = stored[COMPATIBLE_URL] ?: defaults.compatibleUrl,
             compatibleModel = stored[COMPATIBLE_MODEL] ?: defaults.compatibleModel,
             maxSteps = stored[MAX_STEPS] ?: defaults.maxSteps,
+            tokenBudget = stored[TOKEN_BUDGET] ?: defaults.tokenBudget,
             savedKeys = Provider.entries.filterTo(mutableSetOf()) { keyOf(it) in stored },
         )
     }
@@ -131,6 +136,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
         val COMPATIBLE_URL = stringPreferencesKey("compatible_url")
         val COMPATIBLE_MODEL = stringPreferencesKey("compatible_model")
         val MAX_STEPS = intPreferencesKey("max_steps")
+        val TOKEN_BUDGET = intPreferencesKey("token_budget")
         val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
         val VOICE_NAME = stringPreferencesKey("voice_name")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")

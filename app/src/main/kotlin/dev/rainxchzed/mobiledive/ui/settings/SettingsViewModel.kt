@@ -57,6 +57,7 @@ sealed interface SettingsAction {
     data class OnUrlChange(val value: String) : SettingsAction
     data class OnModelChange(val value: String) : SettingsAction
     data class OnMaxStepsChange(val steps: Int) : SettingsAction
+    data class OnTokenBudgetChange(val tokens: Int) : SettingsAction
     data object OnTestClick : SettingsAction
     data class OnLanguagePick(val tag: String?) : SettingsAction
     data class OnVoicePick(val name: String?) : SettingsAction
@@ -122,6 +123,7 @@ class SettingsViewModel(
                 save { setCompatibleModel(action.value.trim()) }
             }
             is SettingsAction.OnMaxStepsChange -> save { setMaxSteps(action.steps) }
+            is SettingsAction.OnTokenBudgetChange -> save { setTokenBudget(action.tokens) }
             SettingsAction.OnTestClick -> onTestClick()
             is SettingsAction.OnLanguagePick -> save { setVoiceLanguage(action.tag) }
             is SettingsAction.OnVoicePick -> save { setVoice(action.name) }

@@ -55,6 +55,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Lets unit tests run code that writes to the Android log.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
