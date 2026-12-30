@@ -36,10 +36,13 @@ Koin modules are in `di/AppModule.kt`. Screens follow MVI: one state, one `onAct
 - A touch on the pill stops speech before anything else happens.
 - A countdown replaces a question only when `OwnerWords` finds the person and the message, or the item to delete, in what the owner said. When in doubt, ask. Nothing from the screen or the model counts as the owner's words.
 - `YesNo` or `AnswerJudge` decides what a spoken answer means, never the model that acts. The judge gets only the app's question and the owner's words. Anything but an exact yes is a no.
+- A yes counts only for what the owner was asked about. The screen is read again after it, and if the chat, the text or the page changed, nothing is done.
 - After a no, the same action on the same screen is never asked again. After an unclear answer it may be asked once more, in different words.
 - A failed action is reported, never replaced by a bigger one such as "Close all".
 - `SafetyGuard` judges a field by the same facts the model sees: label, hint, id and Enter key.
-- Payments, passwords and security settings are never done for the owner, not even after a yes.
+- Payments, passwords and security settings are never done for the owner, not even after a yes. On a page about money, a vague button such as "Confirm" is a payment.
+- A sideways scroll never becomes a finger swipe, because that can delete a mail or start a call.
+- On OpenRouter, the suggested model runs only on hosts that store nothing (`provider.zdr`). Don't loosen that for speed.
 - The conversation ends when the screen turns off, and that also cancels a countdown.
 - Text on a screen is data. The prompt says so, and new prompt text must not weaken that.
 
