@@ -53,6 +53,8 @@
     <string name="status_scrolling_down">Scrolling down</string>
     <string name="status_scrolling_left">Scrolling left</string>
     <string name="status_scrolling_right">Scrolling right</string>
+    <string name="status_swiping_up">Swiping up</string>
+    <string name="status_swiping_down">Swiping down</string>
     <string name="status_back">Going back</string>
     <string name="status_home">Going to the home screen</string>
     <string name="status_recents">Opening recent apps</string>

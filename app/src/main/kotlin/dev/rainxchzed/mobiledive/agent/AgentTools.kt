@@ -38,6 +38,13 @@ object AgentTools {
             string("id", ID)
             string("direction", "Where to look next", ScrollDirection.entries.map { it.name.lowercase() })
         },
+        tool(
+            "swipe",
+            "Swipe a finger across the middle of the screen. On the home screen, swiping up opens the list of all apps, " +
+                "while scrolling only turns its pages. To move through a list, use scroll instead.",
+        ) {
+            string("direction", "Where the finger moves", SwipeDirection.entries.map { it.name.lowercase() })
+        },
         tool("back", "Press the Back button."),
         tool("home", "Go to the home screen."),
         tool("recents", "Open the recent apps screen."),
@@ -73,6 +80,10 @@ object AgentTools {
                 val wanted = args.text("direction")
                 ScrollDirection.entries.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
                     ?.let { AgentAction.Scroll(id, it) }
+            }
+            "swipe" -> {
+                val wanted = args.text("direction")
+                SwipeDirection.entries.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let(AgentAction::Swipe)
             }
             "back", "home", "recents", "notifications" -> AgentAction.Press(GlobalKey.valueOf(call.name.uppercase()))
             "open_app" -> args.required("name")?.let(AgentAction::OpenApp)

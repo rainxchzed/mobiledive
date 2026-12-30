@@ -6,6 +6,7 @@ import android.content.Intent
 import dev.rainxchzed.mobiledive.agent.AgentAction
 import dev.rainxchzed.mobiledive.agent.GlobalKey
 import dev.rainxchzed.mobiledive.agent.ScrollDirection
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.ui.debug.DebugRunner
 import dev.rainxchzed.mobiledive.voice.Conversation
 import dev.rainxchzed.mobiledive.voice.Talk
@@ -49,6 +50,7 @@ class DebugCommandReceiver : BroadcastReceiver(), KoinComponent {
             "type" -> runner.run(on) { AgentAction.Type(it, text) }
             "submit" -> runner.run(on) { AgentAction.Type(it, text, submit = true) }
             "scroll" -> runner.run(on) { AgentAction.Scroll(it, ScrollDirection.valueOf(text.uppercase())) }
+            "swipe" -> runner.run(on) { AgentAction.Swipe(SwipeDirection.valueOf(text.uppercase())) }
             "open_app" -> runner.run(on) { AgentAction.OpenApp(on) }
             else -> runner.run(on) { AgentAction.Press(GlobalKey.valueOf(command.uppercase())) }
         }

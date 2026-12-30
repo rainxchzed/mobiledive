@@ -79,6 +79,7 @@ class SafetyGuard(
 
     fun check(action: AgentAction, screen: ScreenSnapshot, question: String?): Verdict {
         if (screen.hidden) return if (leaves(action)) Verdict.Allow else Verdict.Refuse("You can't act on this screen")
+        if (action is AgentAction.Swipe) return checkSwipe(action, screen, question)
         val node = action.targetId?.let(screen.nodes::get) ?: return Verdict.Allow
         return when (action) {
             is AgentAction.Tap, is AgentAction.LongPress -> checkTap(action, node, screen, question)
@@ -103,6 +104,16 @@ class SafetyGuard(
         val name = ScreenSerializer.clean(node.readableName() ?: target.readableName().orEmpty())
         val told = if (action is AgentAction.Tap) asTold(matches, screen, actionLabels(node, target)) { saidBack.typedMessage(screen, ::isSearch) } else null
         return confirm("Tap \"$name\" in ${screen.appLabel}", matches, question, told)
+    }
+
+    // "Swipe up to pay" has no button to check, so the text on the screen has to say it.
+    private fun checkSwipe(action: AgentAction.Swipe, screen: ScreenSnapshot, question: String?): Verdict {
+        val matches = screen.nodes.values.mapNotNull { it.label }
+            .filter { swipeWords.find(it).isNotEmpty() }
+            .flatMap(risky::find)
+            .distinct()
+        if (matches.isEmpty()) return Verdict.Allow
+        return confirm("Swipe ${action.direction.name.lowercase()} in ${screen.appLabel}", matches, question, told = null)
     }
 
     private fun checkTyping(action: AgentAction.Type, field: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
@@ -179,6 +190,7 @@ class SafetyGuard(
         val plainSend = setOf("send", "message", "sms", "mms", "text", "now", "btn", "button", "icon", "image", "view", "chat")
         val camelCase = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
         val messageWords = RiskyWords(listOf("message*", "chat*", "comment*", "reply", "сообщени*", "коммент*", "ответ*"))
+        val swipeWords = RiskyWords(listOf("swipe*", "slide*", "проведи*", "смахни*", "сдвин*"))
         val searchWords = RiskyWords(listOf("search*", "find", "url*", "address", "omnibox", "поиск*", "искать", "найти", "адрес"))
     }
 }

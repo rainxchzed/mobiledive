@@ -24,6 +24,8 @@ class AgentToolsTest {
             valid(AgentAction.Scroll("n3", ScrollDirection.DOWN)),
             parse("scroll", """{"id":"n3","direction":"down"}"""),
         )
+        assertEquals(valid(AgentAction.Swipe(SwipeDirection.UP)), parse("swipe", """{"direction":"up"}"""))
+        assertTrue(parse("swipe", """{"direction":"left"}""") is AgentTools.Parsed.Invalid)
         assertEquals(valid(AgentAction.Press(GlobalKey.NOTIFICATIONS)), parse("notifications"))
         assertEquals(valid(AgentAction.OpenApp("Clock")), parse("open_app", """{"name":"Clock"}"""))
         assertEquals(valid(AgentAction.Wait(800)), parse("wait", """{"ms":800}"""))

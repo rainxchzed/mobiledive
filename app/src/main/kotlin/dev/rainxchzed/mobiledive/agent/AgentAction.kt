@@ -2,6 +2,9 @@ package dev.rainxchzed.mobiledive.agent
 
 enum class ScrollDirection { UP, DOWN, LEFT, RIGHT }
 
+// Where the finger goes. Sideways is left out, because it deletes mails or starts calls in some apps.
+enum class SwipeDirection { UP, DOWN }
+
 enum class GlobalKey { BACK, HOME, RECENTS, NOTIFICATIONS }
 
 sealed interface AgentAction {
@@ -9,6 +12,7 @@ sealed interface AgentAction {
     data class LongPress(val id: String) : AgentAction
     data class Type(val id: String, val text: String, val submit: Boolean = false) : AgentAction
     data class Scroll(val id: String, val direction: ScrollDirection) : AgentAction
+    data class Swipe(val direction: SwipeDirection) : AgentAction
     data class Press(val key: GlobalKey) : AgentAction
     data class OpenApp(val name: String) : AgentAction
     data class Wait(val millis: Long) : AgentAction

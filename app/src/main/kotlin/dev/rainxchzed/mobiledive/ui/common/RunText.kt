@@ -9,6 +9,7 @@ import dev.rainxchzed.mobiledive.agent.AgentStatus
 import dev.rainxchzed.mobiledive.agent.GlobalKey
 import dev.rainxchzed.mobiledive.agent.Limit
 import dev.rainxchzed.mobiledive.agent.ScrollDirection
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.llm.LlmError
 import dev.rainxchzed.mobiledive.voice.SpokenText
 import dev.rainxchzed.mobiledive.voice.VoiceProblem
@@ -29,6 +30,12 @@ fun AgentStatus.text(resources: Resources): String = when (this) {
             ScrollDirection.DOWN -> R.string.status_scrolling_down
             ScrollDirection.LEFT -> R.string.status_scrolling_left
             ScrollDirection.RIGHT -> R.string.status_scrolling_right
+        },
+    )
+    is AgentStatus.Swiping -> resources.getString(
+        when (direction) {
+            SwipeDirection.UP -> R.string.status_swiping_up
+            SwipeDirection.DOWN -> R.string.status_swiping_down
         },
     )
     is AgentStatus.Pressing -> resources.getString(

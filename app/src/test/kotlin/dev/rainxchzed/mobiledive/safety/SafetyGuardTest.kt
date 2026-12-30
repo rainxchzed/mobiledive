@@ -4,6 +4,7 @@ import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.agent.AgentAction
 import dev.rainxchzed.mobiledive.agent.GlobalKey
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.agent.button
 import dev.rainxchzed.mobiledive.agent.guard
 import dev.rainxchzed.mobiledive.agent.screen
@@ -95,6 +96,16 @@ class SafetyGuardTest {
         assertEquals(Verdict.Allow, enter(field("Page number"), button("Go")))
         assertTrue(enter(field("Amount"), button("Pay")) is Verdict.Confirm)
         assertTrue(enter(field("Message")) is Verdict.Confirm)
+    }
+
+    @Test
+    fun `a swipe is free unless the screen says it pays, sends or deletes`() {
+        val up = AgentAction.Swipe(SwipeDirection.UP)
+        assertEquals(Verdict.Allow, guard.check(up, screen(button("Clock"), button("Pay")), null))
+        assertEquals(Verdict.Allow, guard.check(up, screen(text("Swipe up for more")), null))
+        assertEquals("Swipe up in Example?", confirmation(guard.check(up, screen(text("Swipe up to send")), null)).question)
+        assertEquals(Way.OWNER, confirmation(guard.check(up, screen(text("Slide to pay")), null)).way)
+        assertTrue(guard.check(up, guard.visible(screen(button("Clock"), packageName = "dev.rainxchzed.mobiledive")), null) is Verdict.Refuse)
     }
 
     @Test

@@ -11,6 +11,7 @@ import dev.rainxchzed.mobiledive.agent.AppMatcher
 import dev.rainxchzed.mobiledive.agent.GlobalKey
 import dev.rainxchzed.mobiledive.agent.Phone
 import dev.rainxchzed.mobiledive.agent.ScrollDirection
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.agent.targetId
 import dev.rainxchzed.mobiledive.data.InstalledApp
 import dev.rainxchzed.mobiledive.data.InstalledApps
@@ -39,6 +40,7 @@ class AccessibilityPhone(
     ): ActionResult = withContext(Dispatchers.Default) {
         val service = connection.service.value ?: return@withContext ActionResult.Failed("The accessibility service is off")
         val result = when (action) {
+            is AgentAction.Swipe -> swipe(service, action.direction, screen)
             is AgentAction.Press -> press(service, action.key)
             is AgentAction.OpenApp -> openApp(service, action.name)
             is AgentAction.Wait -> ActionResult.Ok().also { delay(action.millis.coerceIn(0, MAX_WAIT_MILLIS)) }
@@ -57,9 +59,7 @@ class AccessibilityPhone(
     ): ActionResult {
         val id = action.targetId
         val node = screen.nodes[id] ?: return ActionResult.Failed("There is no element $id on the latest screen")
-        if (reader.targetWindow(service)?.id != screen.windowId) {
-            return ActionResult.Failed("The screen changed before the action ran, so nothing was done")
-        }
+        if (reader.targetWindow(service)?.id != screen.windowId) return moved
         return when (action) {
             is AgentAction.Tap -> tap(service, node, preferGesture)
             is AgentAction.LongPress -> longPress(service, node)
@@ -136,6 +136,17 @@ class AccessibilityPhone(
         }
     }
 
+    private suspend fun swipe(
+        service: AgentAccessibilityService,
+        direction: SwipeDirection,
+        screen: ScreenSnapshot,
+    ): ActionResult {
+        if (reader.targetWindow(service)?.id != screen.windowId) return moved
+        val bounds = screen.root?.bounds ?: return moved
+        val reveals = if (direction == SwipeDirection.UP) ScrollDirection.DOWN else ScrollDirection.UP
+        return if (gestures.swipe(service, bounds, reveals)) ActionResult.Ok() else ActionResult.Failed("The swipe was cancelled")
+    }
+
     // Models often name a title or a row, and mean the list it belongs to.
     private fun scrollTarget(node: UiNode, screen: ScreenSnapshot): UiNode =
         (sequenceOf(node) + node.ancestors()).firstOrNull { it.scrollable }
@@ -187,6 +198,7 @@ class AccessibilityPhone(
         const val ENTER_DELAY_MILLIS = 150L
         const val APP_START_MILLIS = 4_000L
         const val APP_POLL_MILLIS = 100L
+        val moved = ActionResult.Failed("The screen changed before the action ran, so nothing was done")
         val gone = ActionResult.Failed("That element changed or is gone, so nothing was done")
     }
 }

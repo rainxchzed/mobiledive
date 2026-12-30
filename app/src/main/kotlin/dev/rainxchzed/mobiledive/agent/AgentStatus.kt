@@ -14,6 +14,7 @@ sealed interface AgentStatus {
     data class Holding(val label: String) : AgentStatus
     data class Typing(val label: String) : AgentStatus
     data class Scrolling(val direction: ScrollDirection) : AgentStatus
+    data class Swiping(val direction: SwipeDirection) : AgentStatus
     data class Pressing(val key: GlobalKey) : AgentStatus
     data class OpeningApp(val name: String) : AgentStatus
 }
@@ -34,6 +35,7 @@ fun AgentAction.status(screen: ScreenSnapshot): AgentStatus = when (this) {
     is AgentAction.LongPress -> AgentStatus.Holding(screen.nameOf(id))
     is AgentAction.Type -> AgentStatus.Typing(screen.nameOf(id))
     is AgentAction.Scroll -> AgentStatus.Scrolling(direction)
+    is AgentAction.Swipe -> AgentStatus.Swiping(direction)
     is AgentAction.Press -> AgentStatus.Pressing(key)
     is AgentAction.OpenApp -> AgentStatus.OpeningApp(name)
     is AgentAction.Wait -> AgentStatus.Waiting
@@ -47,6 +49,7 @@ fun AgentAction.describe(screen: ScreenSnapshot): String = when (this) {
     is AgentAction.LongPress -> "long press \"${screen.nameOf(id)}\""
     is AgentAction.Type -> "type \"${ScreenSerializer.clean(text)}\" into \"${screen.nameOf(id)}\"" + if (submit) " and press Enter" else ""
     is AgentAction.Scroll -> "scroll ${direction.name.lowercase()} in \"${screen.nameOf(id)}\""
+    is AgentAction.Swipe -> "swipe ${direction.name.lowercase()}"
     is AgentAction.Press -> key.name.lowercase()
     is AgentAction.OpenApp -> "open app \"$name\""
     is AgentAction.Wait -> "wait $millis ms"
