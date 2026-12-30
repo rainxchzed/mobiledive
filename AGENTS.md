@@ -65,4 +65,4 @@ adb logcat -s Mobiledive
 
 `snapshot`, `tap`, `long_press`, `type`, `submit`, `scroll`, `swipe` and `open_app` skip the safety guard. `talk` starts a conversation. `run`, `say`, `say_unsure` and `hear` stand in for speech and go through the real loop.
 
-`docs/manual-test.md` is the script to run before a release.
+`docs/manual-test.md` is the script to run before a release. `docs/v0.2.md` lists what is planned next.
