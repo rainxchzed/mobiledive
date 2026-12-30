@@ -18,7 +18,7 @@ class MobilediveApp : Application() {
             androidContext(this@MobilediveApp)
             modules(accessibilityModule, dataModule, llmModule, agentModule, voiceModule, uiModule)
         }
-        // No conversation is open yet, so a mute that is still there was left by a crash.
+        // No conversation is open yet, so a mute that is still there was left by a crash or a force stop.
         app.koin.get<NotificationSounds>().restore()
     }
 }

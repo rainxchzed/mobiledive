@@ -13,27 +13,27 @@ class NotificationSounds(context: Context) {
     fun mute() {
         if (audio.isStreamMute(AudioManager.STREAM_NOTIFICATION)) return
         val rings = !audio.isStreamMute(AudioManager.STREAM_RING)
-        // Saved first, so that a crash can't leave the phone silent for good.
+        // Saved first, so that a crash or a force stop can't leave the phone silent for good.
         saved.edit(commit = true) { putBoolean(MUTED, true) }
-        adjust(AudioManager.ADJUST_MUTE)
+        if (!adjust(AudioManager.ADJUST_MUTE)) return forget()
         // On many phones the ringtone shares this volume, and a missed call is worse than a beep.
         if (rings && audio.isStreamMute(AudioManager.STREAM_RING)) restore()
     }
 
-    // Leaves the sounds alone when the owner had muted them before the conversation.
+    // Leaves the sounds alone when the owner had muted them before the conversation, and tries again later when it is refused.
     fun restore() {
-        if (!saved.getBoolean(MUTED, false)) return
-        adjust(AudioManager.ADJUST_UNMUTE)
-        saved.edit(commit = true) { remove(MUTED) }
+        if (saved.getBoolean(MUTED, false) && adjust(AudioManager.ADJUST_UNMUTE)) forget()
     }
 
+    private fun forget() = saved.edit(commit = true) { remove(MUTED) }
+
     // Do Not Disturb can forbid the change.
-    private fun adjust(direction: Int) {
-        try {
-            audio.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, direction, 0)
-        } catch (refused: SecurityException) {
-            DebugLog.write("Notification sounds: ${refused.message}")
-        }
+    private fun adjust(direction: Int): Boolean = try {
+        audio.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, direction, 0)
+        true
+    } catch (refused: SecurityException) {
+        DebugLog.write("Notification sounds: ${refused.message}")
+        false
     }
 
     private companion object {

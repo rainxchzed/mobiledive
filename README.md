@@ -1,6 +1,6 @@
 # Mobiledive
 
-Mobiledive is an Android app that lets you control your phone by voice. Start a conversation, and a small pill at the top of the screen listens. Say what you want. A language model reads the screen through an accessibility service and taps, types and scrolls for you, one step at a time.
+Mobiledive is an Android app that lets you control your phone by voice. Start a conversation, and a small pill at the top of the screen listens. Say what you want. A language model reads the screen through an accessibility service and taps, types, scrolls and swipes for you, one step at a time.
 
 You bring your own API key. The app talks to the provider you pick, directly from your phone. There is no Mobiledive server.
 
@@ -63,10 +63,16 @@ These rules lower the risk but don't remove it. A model can misread a screen, an
 - It isn't on Google Play, because of Google's policy on the Accessibility API.
 - The app is in English only, although you can talk to it in other languages.
 
+## Known issues
+
+- If you force-stop Mobiledive during a conversation, notification sounds stay muted. They come back when you open the app again, when its accessibility service starts again, or when you turn the notification volume up yourself. The same goes for uninstalling it during a conversation, except that only the volume keys or settings bring them back then.
+- Real speech recognition, the step and token limits, payments and undoable deletes are only covered by unit tests so far.
+
 ## Next steps
 
-Not in v0.1, but planned:
+Planned for v0.2:
 
+- a voice activity detector that starts the speech recognizer only when someone speaks. It would remove the beeps and the need to mute notifications, and save battery and data
 - screenshots and vision for screens without readable text
 - an MCP server for development
 - a hosted option without your own key

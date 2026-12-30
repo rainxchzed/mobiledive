@@ -10,15 +10,18 @@ import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
 import dev.rainxchzed.mobiledive.ui.pill.PillWindow
 import dev.rainxchzed.mobiledive.voice.Conversation
+import dev.rainxchzed.mobiledive.voice.NotificationSounds
 import org.koin.android.ext.android.inject
 
 class AgentAccessibilityService : AccessibilityService() {
     private val connection: AccessibilityConnection by inject()
     private val conversation: Conversation by inject()
+    private val sounds: NotificationSounds by inject()
     private var pill: PillWindow? = null
 
     override fun onServiceConnected() {
         connection.attach(this)
+        if (!conversation.state.value.open) sounds.restore()
         pill = PillWindow(this, conversation)
         ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
     }

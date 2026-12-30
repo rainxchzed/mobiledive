@@ -50,7 +50,9 @@ Use a chat with yourself or a test account for 14 and 15.
 | 17 | Turn the screen off during a countdown | Nothing is sent, and the conversation is over |
 | 18 | Say "bye" | The conversation ends |
 | 19 | Start a conversation, stay silent for 15 seconds, then end it | There are no beeps, and the notification volume is the same as before afterwards |
-| 20 | Set the token budget to the lowest value and give it long tasks | It stops at the limit and asks whether to go on |
+| 20 | Force-stop the app during a conversation, then open it | The notification volume is the same as before |
+| 21 | Set the token budget to the lowest value and give it long tasks | It stops at the limit and asks whether to go on |
+| 22 | On the home screen, say "show me all my apps" | The list of all apps opens |
 
 ## Timing
 
