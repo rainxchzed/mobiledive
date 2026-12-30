@@ -114,6 +114,7 @@ fun BubbleCardView(state: BubbleState, controller: BubbleController) {
         onClose = controller::onCloseClick,
         onType = controller::onTypeClick,
         onAnswer = controller::onAnswer,
+        onDecision = controller::onDecision,
     )
 }
 
@@ -125,6 +126,7 @@ private fun BubbleCardContent(
     onClose: () -> Unit,
     onType: () -> Unit,
     onAnswer: (String) -> Unit,
+    onDecision: (Boolean) -> Unit,
 ) {
     val maxWidth = (LocalConfiguration.current.screenWidthDp - MIC_WINDOW_DP - 12).coerceAtMost(340).dp
     Box(Modifier.padding(vertical = 8.dp, horizontal = 2.dp)) {
@@ -152,6 +154,7 @@ private fun BubbleCardContent(
                     }
                 }
                 is BubbleCard.Asking -> AskingCard(card, onStop, onType, onAnswer)
+                is BubbleCard.Confirming -> ConfirmingCard(card, onStop, onDecision)
                 is BubbleCard.Result -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = card.outcome.text(resources),
@@ -164,7 +167,9 @@ private fun BubbleCardContent(
                     )
                     AppIconButton(R.drawable.ic_close, stringResource(R.string.close), onClose)
                 }
-                is BubbleCard.Notice -> CardColumn { Text(card.notice.text(), style = MaterialTheme.typography.bodyLarge) }
+                is BubbleCard.Notice -> CardColumn {
+                    CardLine(running, onStop) { Text(card.notice.text(), style = MaterialTheme.typography.bodyLarge) }
+                }
             }
         }
     }
@@ -222,6 +227,21 @@ private fun AskingCard(card: BubbleCard.Asking, onStop: () -> Unit, onType: () -
 }
 
 @Composable
+private fun ConfirmingCard(card: BubbleCard.Confirming, onStop: () -> Unit, onDecision: (Boolean) -> Unit) {
+    val (question, fact) = card.confirmation
+    Column(Modifier.padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Text(question, style = MaterialTheme.typography.titleMedium)
+        if (question != "$fact?") Text(fact, style = MaterialTheme.typography.bodyMedium)
+        Note(stringResource(if (card.listening) R.string.bubble_say_yes_or_no else R.string.bubble_tap_to_decide))
+        FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { onDecision(true) }) { Text(stringResource(R.string.bubble_allow), softWrap = false) }
+            FilledTonalButton(onClick = { onDecision(false) }) { Text(stringResource(R.string.bubble_deny), softWrap = false) }
+            StopButton(onStop)
+        }
+    }
+}
+
+@Composable
 private fun AnswerField(onAnswer: (String) -> Unit) {
     var answer by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -244,7 +264,7 @@ private fun AnswerField(onAnswer: (String) -> Unit) {
 private fun BubblePreview() {
     MobilediveTheme {
         Row {
-            BubbleCardContent(BubbleCard.Working(AgentStatus.Tapping("Send")), true, {}, {}, {}, {})
+            BubbleCardContent(BubbleCard.Working(AgentStatus.Tapping("Send")), true, {}, {}, {}, {}, {})
             BubbleMic(BubbleState(MicLook.WORKING))
         }
     }

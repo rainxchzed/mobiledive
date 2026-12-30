@@ -9,6 +9,8 @@ import dev.rainxchzed.mobiledev.agent.AgentStatus
 import dev.rainxchzed.mobiledev.agent.RunState
 import dev.rainxchzed.mobiledev.agent.UserPrompt
 import dev.rainxchzed.mobiledev.data.SettingsRepository
+import dev.rainxchzed.mobiledev.safety.Confirmation
+import dev.rainxchzed.mobiledev.safety.YesNo
 import dev.rainxchzed.mobiledev.ui.common.text
 import dev.rainxchzed.mobiledev.voice.Hearing
 import dev.rainxchzed.mobiledev.voice.ReleaseCue
@@ -22,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +49,7 @@ sealed interface BubbleCard {
     data class Listening(val text: String, val released: Boolean, val question: String?) : BubbleCard
     data class Working(val status: AgentStatus) : BubbleCard
     data class Asking(val question: String, val typing: Boolean) : BubbleCard
+    data class Confirming(val confirmation: Confirmation, val listening: Boolean) : BubbleCard
     data class Result(val outcome: AgentOutcome) : BubbleCard
     data class Notice(val notice: BubbleNotice) : BubbleCard
 }
@@ -58,7 +62,7 @@ data class BubbleState(
     val typing: Boolean get() = (card as? BubbleCard.Asking)?.typing == true
 
     // The screen may sleep while the owner is being asked something, but not in the middle of the work.
-    val keepsScreenOn: Boolean get() = running && card !is BubbleCard.Asking
+    val keepsScreenOn: Boolean get() = running && card !is BubbleCard.Asking && card !is BubbleCard.Confirming
 }
 
 // Everything here runs on the main thread.
@@ -77,6 +81,7 @@ class BubbleController(
         val turn: Turn? = null,
         val notice: BubbleNotice? = null,
         val typing: Boolean = false,
+        val awaitingYes: Boolean = false,
         val closedRun: Int = 0,
     )
 
@@ -84,6 +89,8 @@ class BubbleController(
     private val own = MutableStateFlow(Own())
     private var turnJob: Job? = null
     private var noticeJob: Job? = null
+    private var yesNoJob: Job? = null
+    private var promptAtHold: UserPrompt? = null
     private var release = CompletableDeferred<Unit>()
 
     val state = MutableStateFlow(BubbleState())
@@ -126,7 +133,9 @@ class BubbleController(
         speaker.stop()
         turnJob?.cancel()
         noticeJob?.cancel()
-        if (runner.state.value.prompt == null) runner.pause()
+        yesNoJob?.cancel()
+        promptAtHold = runner.state.value.prompt
+        if (promptAtHold == null) runner.pause()
         cue.hold()
         val released = CompletableDeferred<Unit>()
         release = released
@@ -171,6 +180,8 @@ class BubbleController(
         runner.answer(text)
     }
 
+    fun onDecision(allowed: Boolean) = runner.decide(allowed)
+
     fun onCloseClick() = own.update { it.copy(closedRun = finishedRun(it)) }
 
     private fun onHeard(hearing: Hearing) {
@@ -178,10 +189,12 @@ class BubbleController(
         when (hearing) {
             is Hearing.Heard -> when {
                 run.prompt is UserPrompt.Question -> runner.answer(hearing.text)
+                run.prompt is UserPrompt.Confirm -> onSpokenDecision(hearing.text, run.prompt)
                 run.running -> runner.correct(hearing.text)
                 else -> runner.start(hearing.text)
             }
             Hearing.Nothing -> {
+                if (run.prompt is UserPrompt.Confirm) runner.decide(false)
                 runner.resume()
                 show(BubbleNotice.NothingHeard)
             }
@@ -193,8 +206,38 @@ class BubbleController(
         }
     }
 
+    // A yes counts only when the question was already there when the owner began to talk.
+    private fun onSpokenDecision(text: String, prompt: UserPrompt) {
+        val decision = YesNo.parse(text).takeIf { prompt == promptAtHold }
+        if (decision == null) runner.correct(text)
+        runner.decide(decision == true)
+    }
+
+    // When the phone can't listen, the question stays and the buttons decide.
+    private suspend fun confirmByVoice(question: String) = coroutineScope {
+        speaker.speak(question)
+        if (own.value.turn != null) return@coroutineScope
+        yesNoJob = launch {
+            own.update { it.copy(awaitingYes = true) }
+            try {
+                when (val hearing = talk.listenFor(settings.voice.first().locale().toLanguageTag(), CONFIRM_MILLIS)) {
+                    is Hearing.Heard -> runner.decide(YesNo.parse(hearing.text) == true)
+                    Hearing.Nothing -> runner.decide(false)
+                    is Hearing.Failed -> Unit
+                }
+            } finally {
+                own.update { it.copy(awaitingYes = false) }
+            }
+        }
+    }
+
     private suspend fun announce(id: Int, prompt: UserPrompt?, outcome: AgentOutcome?) {
-        if (prompt is UserPrompt.Question) speaker.speak(prompt.text)
+        if (prompt != null) own.first { it.turn == null }
+        when (prompt) {
+            is UserPrompt.Question -> speaker.speak(prompt.text)
+            is UserPrompt.Confirm -> confirmByVoice(prompt.confirmation.question)
+            null -> Unit
+        }
         if (outcome == null || id == own.value.closedRun) return
         if (outcome != AgentOutcome.Stopped) speaker.speak(outcome.text(context.resources))
         delay(if (outcome == AgentOutcome.Stopped) STOPPED_MILLIS else RESULT_MILLIS)
@@ -218,17 +261,22 @@ class BubbleController(
     }
 
     private fun toState(run: RunState, own: Own, speaking: Boolean): BubbleState {
-        val question = (run.prompt as? UserPrompt.Question)?.text
+        val question = when (run.prompt) {
+            is UserPrompt.Question -> run.prompt.text
+            is UserPrompt.Confirm -> run.prompt.confirmation.question
+            null -> null
+        }
         val card = when {
             own.turn != null -> BubbleCard.Listening(own.turn.text, own.turn.released, question)
-            question != null -> BubbleCard.Asking(question, own.typing)
+            run.prompt is UserPrompt.Confirm -> BubbleCard.Confirming(run.prompt.confirmation, own.awaitingYes)
+            run.prompt is UserPrompt.Question -> BubbleCard.Asking(run.prompt.text, own.typing)
             own.notice != null -> BubbleCard.Notice(own.notice)
             run.running -> BubbleCard.Working(run.status)
             run.outcome != null && run.id != own.closedRun -> BubbleCard.Result(run.outcome)
             else -> null
         }
         val mic = when {
-            own.turn?.released == false -> MicLook.LISTENING
+            own.turn?.released == false || own.awaitingYes -> MicLook.LISTENING
             speaking -> MicLook.SPEAKING
             run.running || own.turn != null -> MicLook.WORKING
             else -> MicLook.IDLE
@@ -240,5 +288,6 @@ class BubbleController(
         const val NOTICE_MILLIS = 3_500L
         const val RESULT_MILLIS = 5_000L
         const val STOPPED_MILLIS = 1_500L
+        const val CONFIRM_MILLIS = 8_000L
     }
 }

@@ -6,7 +6,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.rainxchzed.mobiledev.llm.AnthropicClient
+import dev.rainxchzed.mobiledev.safety.RiskyWords
+import dev.rainxchzed.mobiledev.safety.SafetyRules
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +45,14 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
         .map { VoiceSettings(it[VOICE_LANGUAGE], it[VOICE_NAME], it[SPEECH_RATE] ?: 1f) }
         .distinctUntilChanged()
 
+    val safety: Flow<SafetyRules> = store.data.map {
+        SafetyRules(
+            words = it[RISKY_WORDS]?.lines()?.filter(String::isNotBlank) ?: RiskyWords.defaults,
+            blocked = it[BLOCKED_APPS].orEmpty(),
+            unblocked = it[UNBLOCKED_APPS].orEmpty(),
+        )
+    }.distinctUntilChanged()
+
     suspend fun setProvider(provider: Provider) = put(PROVIDER, provider.name)
 
     suspend fun setAnthropicModel(model: String) = put(ANTHROPIC_MODEL, model)
@@ -65,6 +76,19 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     }
 
     suspend fun setSpeechRate(rate: Float) = put(SPEECH_RATE, rate)
+
+    // Null goes back to the built-in list.
+    suspend fun setRiskyWords(words: List<String>?) {
+        store.edit { if (words == null) it.remove(RISKY_WORDS) else it[RISKY_WORDS] = words.joinToString("\n") }
+    }
+
+    suspend fun setBlocked(packageName: String, blocked: Boolean) {
+        store.edit {
+            val (into, from) = if (blocked) BLOCKED_APPS to UNBLOCKED_APPS else UNBLOCKED_APPS to BLOCKED_APPS
+            it[into] = it[into].orEmpty() + packageName
+            it[from] = it[from].orEmpty() - packageName
+        }
+    }
 
     suspend fun saveKey(provider: Provider, key: String) {
         val sealed = withContext(Dispatchers.Default) { vault.encrypt(key.trim()) }
@@ -105,6 +129,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
         val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
         val VOICE_NAME = stringPreferencesKey("voice_name")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
+        val RISKY_WORDS = stringPreferencesKey("risky_words")
+        val BLOCKED_APPS = stringSetPreferencesKey("blocked_apps")
+        val UNBLOCKED_APPS = stringSetPreferencesKey("unblocked_apps")
 
         fun keyOf(provider: Provider) = stringPreferencesKey("sealed_key_${provider.name.lowercase()}")
     }

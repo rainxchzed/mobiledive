@@ -8,4 +8,5 @@ class ScreenSnapshot(
     val root: UiNode?,
     val text: String,
     val nodes: Map<String, UiNode>,
+    val hidden: Boolean = false,
 )

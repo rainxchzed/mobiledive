@@ -4,6 +4,9 @@ import dev.rainxchzed.mobiledev.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledev.llm.LlmClient
 import dev.rainxchzed.mobiledev.llm.LlmResult
 import dev.rainxchzed.mobiledev.llm.TokenUsage
+import dev.rainxchzed.mobiledev.safety.Confirmation
+import dev.rainxchzed.mobiledev.safety.SafetyGuard
+import dev.rainxchzed.mobiledev.safety.Verdict
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -26,12 +29,15 @@ interface AgentHost {
     suspend fun awaitResumed(): Boolean
 
     suspend fun ask(question: String): String
+
+    suspend fun confirm(confirmation: Confirmation): Boolean
 }
 
 class AgentLoop(
     private val phone: Phone,
     private val llm: LlmClient,
     private val host: AgentHost,
+    private val guard: SafetyGuard,
     private val maxSteps: Int,
 ) {
     private val history = mutableListOf<String>()
@@ -40,12 +46,12 @@ class AgentLoop(
 
     suspend fun run(goal: String): AgentOutcome {
         host.onStatus(AgentStatus.ReadingScreen)
-        var screen = phone.readScreen() ?: return AgentOutcome.ServiceOff
+        var screen = read() ?: return AgentOutcome.ServiceOff
         var misses = 0
         var turns = 0
         while (true) {
             val waited = host.awaitResumed()
-            if (takeCorrections() || waited) screen = phone.readScreen() ?: return AgentOutcome.ServiceOff
+            if (takeCorrections() || waited) screen = read() ?: return AgentOutcome.ServiceOff
             if (turns == maxSteps) return AgentOutcome.OutOfSteps(maxSteps)
             host.onStatus(AgentStatus.Thinking)
             val request = AgentPrompt.request(goal, corrections, history, screen.text)
@@ -63,9 +69,7 @@ class AgentLoop(
                 is AgentTools.Parsed.Valid -> {
                     misses = 0
                     if (parsed.action is AgentAction.Done) return AgentOutcome.Finished(parsed.action.summary)
-                    // A question is spoken by itself, so words before it would only delay it.
-                    if (parsed.action !is AgentAction.AskUser) parsed.say?.let(host::onSay)
-                    screen = step(parsed.action, screen) ?: return AgentOutcome.ServiceOff
+                    screen = step(parsed, screen) ?: return AgentOutcome.ServiceOff
                 }
                 is AgentTools.Parsed.Invalid -> {
                     if (++misses == MAX_MISSES) return AgentOutcome.NoAction
@@ -79,22 +83,44 @@ class AgentLoop(
         }
     }
 
-    private suspend fun step(action: AgentAction, screen: ScreenSnapshot): ScreenSnapshot? {
+    private suspend fun step(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot): ScreenSnapshot? {
+        val action = call.action
         val what = action.describe(screen)
-        host.onStatus(action.status(screen))
-        val result = when (action) {
-            is AgentAction.AskUser -> ActionResult.Ok("the user answered \"${host.ask(action.question)}\"")
-            is AgentAction.Wait -> untilCorrected { phone.perform(action, screen) } ?: ActionResult.Ok("cut short by the owner")
-            else -> phone.perform(action, screen, preferGesture = action is AgentAction.Tap && what == tapWithoutEffect)
+        val result = objection(call, screen) ?: run {
+            host.onStatus(action.status(screen))
+            act(action, screen, preferGesture = action is AgentAction.Tap && what == tapWithoutEffect)
         }
         host.onStatus(AgentStatus.ReadingScreen)
-        val next = phone.readScreen() ?: return null
+        val next = read() ?: return null
         val changed = next.text != screen.text
         tapWithoutEffect = what.takeIf { action is AgentAction.Tap && !changed }
         val entry = "$what: ${outcome(action, result, changed)}"
         history += entry
         host.onStep(entry)
         return next
+    }
+
+    private suspend fun read(): ScreenSnapshot? = phone.readScreen()?.let(guard::visible)
+
+    // Null means the action may run. A line to speak is said only when nothing has to be asked first.
+    private suspend fun objection(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot): ActionResult.Failed? {
+        val app = (call.action as? AgentAction.OpenApp)?.let { phone.findApp(it.name) }
+        if (app != null && guard.blocksApp(app.packageName, app.label)) return ActionResult.Failed("${app.label} is blocked for you")
+        when (val verdict = guard.check(call.action, screen, call.question)) {
+            Verdict.Allow -> if (call.action !is AgentAction.AskUser) call.say?.let(host::onSay)
+            is Verdict.Refuse -> return ActionResult.Failed(verdict.reason)
+            is Verdict.Confirm -> {
+                host.onStatus(AgentStatus.WaitingForYou)
+                if (!host.confirm(verdict.confirmation)) return ActionResult.Failed("The owner said no, so nothing was done")
+            }
+        }
+        return null
+    }
+
+    private suspend fun act(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult = when (action) {
+        is AgentAction.AskUser -> ActionResult.Ok("the user answered \"${host.ask(action.question)}\"")
+        is AgentAction.Wait -> untilCorrected { phone.perform(action, screen) } ?: ActionResult.Ok("cut short by the owner")
+        else -> phone.perform(action, screen, preferGesture)
     }
 
     private fun outcome(action: AgentAction, result: ActionResult, changed: Boolean): String = when (result) {

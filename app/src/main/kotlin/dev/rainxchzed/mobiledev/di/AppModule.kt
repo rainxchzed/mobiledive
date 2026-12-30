@@ -15,10 +15,12 @@ import dev.rainxchzed.mobiledev.data.SettingsRepository
 import dev.rainxchzed.mobiledev.llm.ConnectionTest
 import dev.rainxchzed.mobiledev.llm.LlmClientFactory
 import dev.rainxchzed.mobiledev.llm.LlmHttp
+import dev.rainxchzed.mobiledev.safety.PhoneFactsReader
 import dev.rainxchzed.mobiledev.ui.bubble.BubbleController
 import dev.rainxchzed.mobiledev.ui.debug.DebugRunner
 import dev.rainxchzed.mobiledev.ui.debug.DebugViewModel
 import dev.rainxchzed.mobiledev.ui.home.HomeViewModel
+import dev.rainxchzed.mobiledev.ui.settings.BlockedAppsViewModel
 import dev.rainxchzed.mobiledev.ui.settings.SettingsViewModel
 import dev.rainxchzed.mobiledev.voice.AndroidRecognizers
 import dev.rainxchzed.mobiledev.voice.RecognitionLanguages
@@ -71,6 +73,7 @@ val llmModule = module {
 }
 
 val agentModule = module {
+    singleOf(::PhoneFactsReader)
     singleOf(::AgentRunner)
 }
 
@@ -89,4 +92,5 @@ val uiModule = module {
     viewModelOf(::DebugViewModel)
     viewModelOf(::HomeViewModel)
     viewModelOf(::SettingsViewModel)
+    viewModelOf(::BlockedAppsViewModel)
 }

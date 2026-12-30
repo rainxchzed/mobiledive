@@ -1,0 +1,127 @@
+package dev.rainxchzed.mobiledev.safety
+
+import dev.rainxchzed.mobiledev.accessibility.ScreenSnapshot
+import dev.rainxchzed.mobiledev.accessibility.UiNode
+import dev.rainxchzed.mobiledev.agent.AgentAction
+import dev.rainxchzed.mobiledev.agent.GlobalKey
+import dev.rainxchzed.mobiledev.agent.button
+import dev.rainxchzed.mobiledev.agent.guard
+import dev.rainxchzed.mobiledev.agent.screen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SafetyGuardTest {
+    private val guard = guard()
+
+    private fun text(text: String) = UiNode(className = "android.widget.TextView", text = text)
+
+    private fun row(vararg labels: String) =
+        UiNode(className = "android.widget.LinearLayout", clickable = true, children = labels.map(::text))
+
+    private fun field(hint: String? = null, password: Boolean = false) =
+        UiNode(className = "android.widget.EditText", hint = hint, editable = true, clickable = true, password = password)
+
+    private fun tap(node: UiNode, question: String? = null, id: String = "n1") = guard.check(AgentAction.Tap(id), screen(node), question)
+
+    private fun confirmation(verdict: Verdict) = (verdict as Verdict.Confirm).confirmation
+
+    private fun settings(vararg nodes: UiNode, title: String? = null) = screen(*nodes, packageName = "com.android.settings", title = title)
+
+    private fun assertHidden(screen: ScreenSnapshot, vararg secrets: String) {
+        val seen = guard.visible(screen)
+        assertTrue(seen.hidden)
+        assertTrue(seen.nodes.isEmpty())
+        secrets.forEach { assertFalse(it, it in seen.text) }
+    }
+
+    @Test
+    fun `asks before a risky tap and lets others through`() {
+        assertEquals("Tap \"Send\" in Example?", confirmation(tap(button("Send"))).question)
+        assertEquals(Verdict.Allow, tap(button("Display")))
+        assertTrue(tap(UiNode(className = "android.widget.ImageButton", description = "Удалить", clickable = true)) is Verdict.Confirm)
+        val hold = guard.check(AgentAction.LongPress("n1"), screen(button("Pay")), null)
+        assertTrue(hold is Verdict.Confirm)
+    }
+
+    @Test
+    fun `asks the model's question only when it says what the button says`() {
+        val honest = confirmation(tap(button("Send"), "Send it to Mom?"))
+        assertEquals("Send it to Mom?", honest.question)
+        assertEquals("Tap \"Send\" in Example", honest.fact)
+        assertEquals("Tap \"Delete\" in Example?", confirmation(tap(button("Delete"), "Open the photo?")).question)
+        assertEquals("Tap \"Delete\" in Example?", confirmation(tap(button("Delete"), "Send it to Mom?")).question)
+        assertEquals("Tap \"Send\" in Example?", confirmation(tap(button("Send"), "Send " + "x".repeat(200))).question)
+    }
+
+    @Test
+    fun `looks at the whole button and at ids of unlabelled icons`() {
+        assertTrue(tap(row("Buy", "$4.99")) is Verdict.Confirm)
+        assertTrue(tap(row("Buy", "$4.99"), id = "n3") is Verdict.Confirm)
+        assertTrue(tap(UiNode(className = "android.widget.ImageView", viewId = "a:id/btnSend", clickable = true)) is Verdict.Confirm)
+        assertTrue(tap(UiNode(className = "android.widget.ImageView", viewId = "a:id/send_button", clickable = true)) is Verdict.Confirm)
+        assertEquals(Verdict.Allow, tap(row("Mom", "Please send me the photos from yesterday")))
+    }
+
+    @Test
+    fun `follows the owner's word list`() {
+        val custom = guard(SafetyRules(words = listOf("open")))
+        assertTrue(custom.check(AgentAction.Tap("n1"), screen(button("Open")), null) is Verdict.Confirm)
+        assertEquals(Verdict.Allow, custom.check(AgentAction.Tap("n1"), screen(button("Send")), null))
+    }
+
+    @Test
+    fun `never types into password fields`() {
+        val verdict = guard.check(AgentAction.Type("n1", "hunter2"), screen(field(password = true)), null)
+        assertTrue(verdict is Verdict.Refuse)
+    }
+
+    @Test
+    fun `enter sends a message but only searches in a search field`() {
+        fun enter(hint: String?, submit: Boolean = true) =
+            guard.check(AgentAction.Type("n1", "hi", submit), screen(field(hint)), null)
+        assertTrue(enter("Message") is Verdict.Confirm)
+        assertTrue(enter(null) is Verdict.Confirm)
+        assertEquals(Verdict.Allow, enter("Search settings"))
+        assertEquals(Verdict.Allow, enter("Поиск"))
+        assertEquals(Verdict.Allow, enter("Message", submit = false))
+    }
+
+    @Test
+    fun `hides blocked apps and only lets the agent leave`() {
+        val bank = screen(button("Balance 1234"), packageName = "com.example.mybank")
+        assertHidden(bank, "1234")
+        val hidden = guard.visible(bank)
+        assertEquals(Verdict.Allow, guard.check(AgentAction.Press(GlobalKey.HOME), hidden, null))
+        assertEquals(Verdict.Allow, guard.check(AgentAction.OpenApp("Clock"), hidden, null))
+        assertTrue(guard.check(AgentAction.Press(GlobalKey.BACK), hidden, null) is Verdict.Refuse)
+        assertTrue(guard.check(AgentAction.Tap("n1"), hidden, null) is Verdict.Refuse)
+    }
+
+    @Test
+    fun `hides this app, permission dialogs and Samsung accessibility pages`() {
+        listOf("dev.rainxchzed.mobiledev", "com.google.android.permissioncontroller", "com.samsung.accessibility")
+            .forEach { assertHidden(screen(button("Allow"), packageName = it), "\"Allow\"") }
+    }
+
+    @Test
+    fun `keeps the agent out of accessibility and security pages`() {
+        val main = settings(text("Settings"), row("Display", "Brightness"), row("Accessibility", "Vision"), row("Security"))
+        assertSame(main, guard.visible(main))
+        assertEquals(Verdict.Allow, guard.check(AgentAction.Tap("n2"), main, null))
+        assertTrue(guard.check(AgentAction.Tap("n5"), main, null) is Verdict.Refuse)
+        assertTrue(guard.check(AgentAction.Tap("n8"), main, null) is Verdict.Refuse)
+        assertHidden(settings(text("Accessibility"), row("TalkBack")), "TalkBack")
+        assertHidden(settings(row("TalkBack"), title = "Accessibility"), "TalkBack")
+    }
+
+    @Test
+    fun `keeps the agent off the settings pages about this app`() {
+        assertHidden(settings(text("App info"), text("Mobiledive"), button("Force stop")), "Force stop")
+        val list = settings(text("Apps"), row("Clock"), row("Mobiledive"))
+        assertFalse(guard.visible(list).hidden)
+        assertTrue(guard.check(AgentAction.Tap("n4"), list, null) is Verdict.Refuse)
+    }
+}

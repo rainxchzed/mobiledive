@@ -11,6 +11,7 @@ import dev.rainxchzed.mobiledev.data.VoiceSettings
 import dev.rainxchzed.mobiledev.llm.BaseUrl
 import dev.rainxchzed.mobiledev.llm.ConnectionResult
 import dev.rainxchzed.mobiledev.llm.ConnectionTest
+import dev.rainxchzed.mobiledev.safety.SafetyRules
 import dev.rainxchzed.mobiledev.voice.RecognitionLanguages
 import dev.rainxchzed.mobiledev.voice.Speaker
 import dev.rainxchzed.mobiledev.voice.VoiceOption
@@ -36,6 +37,7 @@ data class SettingsState(
     val languages: List<String> = emptyList(),
     val voices: List<VoiceOption> = emptyList(),
     val voicesLoaded: Boolean = false,
+    val safety: SafetyRules = SafetyRules(),
 ) {
     val keyInput: String get() = keyField.text.toString()
     val keySaved: Boolean get() = saved.provider in saved.savedKeys
@@ -60,6 +62,8 @@ sealed interface SettingsAction {
     data class OnVoicePick(val name: String?) : SettingsAction
     data class OnRateChange(val rate: Float) : SettingsAction
     data class OnSampleClick(val text: String) : SettingsAction
+    data class OnRiskyWordsSave(val words: List<String>) : SettingsAction
+    data object OnRiskyWordsReset : SettingsAction
     data object OnLocalNetworkAnswer : SettingsAction
 }
 
@@ -85,6 +89,7 @@ class SettingsViewModel(
             _state.update { it.copy(saved = first, urlInput = first.compatibleUrl, modelInput = first.compatibleModel) }
         }
         settings.settings.onEach { saved -> _state.update { it.copy(saved = saved) } }.launchIn(viewModelScope)
+        settings.safety.onEach { safety -> _state.update { it.copy(safety = safety) } }.launchIn(viewModelScope)
         settings.voice.onEach(::onVoiceSettings).launchIn(viewModelScope)
         viewModelScope.launch {
             val languages = recognitionLanguages.supported()
@@ -125,6 +130,8 @@ class SettingsViewModel(
                 speaker.stop()
                 speaker.say(action.text)
             }
+            is SettingsAction.OnRiskyWordsSave -> save { setRiskyWords(action.words) }
+            SettingsAction.OnRiskyWordsReset -> save { setRiskyWords(null) }
             SettingsAction.OnLocalNetworkAnswer -> test()
         }
     }

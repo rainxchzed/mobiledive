@@ -53,6 +53,9 @@ class UiNode(
 
     fun clickTarget(): UiNode? = (sequenceOf(this) + ancestors()).firstOrNull { it.clickable }
 
+    // Models often name the label inside a text field instead of the field.
+    fun field(): UiNode = (sequenceOf(this) + ancestors()).firstOrNull { it.editable } ?: this
+
     // A name a person would recognise: own label, else the text inside, else the view id.
     fun readableName(): String? =
         label

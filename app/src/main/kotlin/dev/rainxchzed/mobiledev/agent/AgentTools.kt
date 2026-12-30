@@ -15,14 +15,24 @@ import kotlinx.serialization.json.putJsonObject
 object AgentTools {
     private const val ID = "Element id from the latest screen, such as n5"
     private const val SAY = "A few plain words to speak just before this runs, such as: Opening Telegram"
+    private const val QUESTION =
+        "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to or confirms something: " +
+            "a short yes or no question for the owner, such as: Send it to Mom?"
 
     val specs: List<ToolSpec> = listOf(
-        tool("tap", "Tap an element. Tapping a text inside a clickable item taps that item.") { string("id", ID) },
-        tool("long_press", "Press and hold an element, for example to open its context menu.") { string("id", ID) },
+        tool("tap", "Tap an element. Tapping a text inside a clickable item taps that item.") {
+            string("id", ID)
+            optionalString("confirm_question", QUESTION)
+        },
+        tool("long_press", "Press and hold an element, for example to open its context menu.") {
+            string("id", ID)
+            optionalString("confirm_question", QUESTION)
+        },
         tool("type", "Replace the text of a field. Use it only on elements marked editable.") {
             string("id", ID)
             string("text", "The full text the field should contain")
             boolean("submit", "True to press Enter afterwards, for example to run a search. False otherwise.")
+            optionalString("confirm_question", QUESTION)
         },
         tool("scroll", "Scroll a list or page to reveal more of it. Down shows what is below.") {
             string("id", ID)
@@ -47,7 +57,7 @@ object AgentTools {
     )
 
     sealed interface Parsed {
-        data class Valid(val action: AgentAction, val say: String? = null) : Parsed
+        data class Valid(val action: AgentAction, val say: String? = null, val question: String? = null) : Parsed
         data class Invalid(val reason: String) : Parsed
     }
 
@@ -71,7 +81,8 @@ object AgentTools {
             "done" -> args.required("summary")?.let(AgentAction::Done)
             else -> return Parsed.Invalid("There is no tool called ${call.name}")
         }
-        return action?.let { Parsed.Valid(it, args.required("say")) } ?: Parsed.Invalid("The arguments of ${call.name} were missing or wrong")
+        if (action == null) return Parsed.Invalid("The arguments of ${call.name} were missing or wrong")
+        return Parsed.Valid(action, args.required("say"), args.required("confirm_question"))
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

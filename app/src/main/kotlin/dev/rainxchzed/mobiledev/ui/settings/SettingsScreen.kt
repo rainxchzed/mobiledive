@@ -34,10 +34,15 @@ import kotlin.math.roundToInt
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
-fun SettingsRoot(onBack: () -> Unit, onOpenDebug: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsRoot(
+    onBack: () -> Unit,
+    onOpenBlockedApps: () -> Unit,
+    onOpenDebug: () -> Unit,
+    viewModel: SettingsViewModel = koinViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     HandleSettingsEvents(viewModel)
-    SettingsScreen(state = state, onAction = viewModel::onAction, onBack = onBack, onOpenDebug = onOpenDebug)
+    SettingsScreen(state, viewModel::onAction, onBack, onOpenBlockedApps, onOpenDebug)
 }
 
 // Android 17 asks before an app may reach servers on the same network.
@@ -63,6 +68,7 @@ fun SettingsScreen(
     state: SettingsState,
     onAction: (SettingsAction) -> Unit,
     onBack: () -> Unit,
+    onOpenBlockedApps: () -> Unit,
     onOpenDebug: () -> Unit,
 ) {
     Scaffold(topBar = { BackTopBar(stringResource(R.string.settings), onBack) }) { padding ->
@@ -76,6 +82,7 @@ fun SettingsScreen(
         ) {
             ProviderForm(state, onAction)
             VoiceForm(state, onAction)
+            SafetyForm(state.safety.words, onAction, onOpenBlockedApps)
             StepLimit(state.saved.maxSteps, onChange = { onAction(SettingsAction.OnMaxStepsChange(it)) })
             if (BuildConfig.DEBUG) {
                 OutlinedButton(onClick = onOpenDebug) { Text(stringResource(R.string.debug_tools)) }
@@ -100,5 +107,5 @@ private fun StepLimit(saved: Int, onChange: (Int) -> Unit) {
 @Preview
 @Composable
 private fun SettingsScreenPreview() {
-    MobilediveTheme { SettingsScreen(state = SettingsState(), onAction = {}, onBack = {}, onOpenDebug = {}) }
+    MobilediveTheme { SettingsScreen(SettingsState(), onAction = {}, onBack = {}, onOpenBlockedApps = {}, onOpenDebug = {}) }
 }

@@ -5,6 +5,9 @@ import dev.rainxchzed.mobiledev.data.SettingsRepository
 import dev.rainxchzed.mobiledev.llm.LlmClientFactory
 import dev.rainxchzed.mobiledev.llm.LlmError
 import dev.rainxchzed.mobiledev.llm.TokenUsage
+import dev.rainxchzed.mobiledev.safety.Confirmation
+import dev.rainxchzed.mobiledev.safety.PhoneFactsReader
+import dev.rainxchzed.mobiledev.safety.SafetyGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,7 @@ import kotlinx.coroutines.launch
 
 sealed interface UserPrompt {
     data class Question(val text: String) : UserPrompt
+    data class Confirm(val confirmation: Confirmation) : UserPrompt
 }
 
 data class RunState(
@@ -38,6 +42,7 @@ class AgentRunner(
     private val phone: Phone,
     private val settings: SettingsRepository,
     private val clients: LlmClientFactory,
+    private val facts: PhoneFactsReader,
 ) {
     private val _state = MutableStateFlow(RunState())
     val state = _state.asStateFlow()
@@ -48,6 +53,7 @@ class AgentRunner(
 
     private var job: Job? = null
     private var answer: CompletableDeferred<String>? = null
+    private var decision: CompletableDeferred<Boolean>? = null
     private var corrections = MutableStateFlow(emptyList<String>())
 
     @Synchronized
@@ -81,6 +87,10 @@ class AgentRunner(
         answer?.complete(text)
     }
 
+    fun decide(allowed: Boolean) {
+        decision?.complete(allowed)
+    }
+
     // The current action still finishes. Nothing new starts until resume or correct.
     fun pause() = setPaused(true)
 
@@ -96,7 +106,8 @@ class AgentRunner(
     private suspend fun execute(goal: String, host: Host): AgentOutcome {
         val config = settings.settings.first()
         val client = clients.create(config) ?: return AgentOutcome.Failed(LlmError.NotConfigured)
-        return AgentLoop(phone, client, host, config.maxSteps).run(goal)
+        val guard = SafetyGuard(settings.safety.first(), facts.read())
+        return AgentLoop(phone, client, host, guard, config.maxSteps).run(goal)
     }
 
     private fun finish(id: Int, outcome: AgentOutcome) = updateRun(id) {
@@ -129,11 +140,16 @@ class AgentRunner(
             return waits
         }
 
-        override suspend fun ask(question: String): String {
-            val pending = CompletableDeferred<String>().also { answer = it }
-            updateRun(id) { it.copy(prompt = UserPrompt.Question(question)) }
+        override suspend fun ask(question: String): String =
+            replyTo(UserPrompt.Question(question), CompletableDeferred<String>().also { answer = it })
+
+        override suspend fun confirm(confirmation: Confirmation): Boolean =
+            replyTo(UserPrompt.Confirm(confirmation), CompletableDeferred<Boolean>().also { decision = it })
+
+        private suspend fun <T> replyTo(prompt: UserPrompt, reply: CompletableDeferred<T>): T {
+            updateRun(id) { it.copy(prompt = prompt) }
             return try {
-                pending.await()
+                reply.await()
             } finally {
                 updateRun(id) { it.copy(prompt = null) }
             }

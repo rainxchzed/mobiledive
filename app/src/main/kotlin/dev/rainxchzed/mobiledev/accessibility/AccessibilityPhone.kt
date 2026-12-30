@@ -12,6 +12,7 @@ import dev.rainxchzed.mobiledev.agent.GlobalKey
 import dev.rainxchzed.mobiledev.agent.Phone
 import dev.rainxchzed.mobiledev.agent.ScrollDirection
 import dev.rainxchzed.mobiledev.agent.targetId
+import dev.rainxchzed.mobiledev.data.InstalledApp
 import dev.rainxchzed.mobiledev.data.InstalledApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -27,6 +28,9 @@ class AccessibilityPhone(
 ) : Phone {
 
     override suspend fun readScreen(): ScreenSnapshot? = withContext(Dispatchers.Default) { reader.capture() }
+
+    override suspend fun findApp(name: String): InstalledApp? =
+        withContext(Dispatchers.Default) { AppMatcher.find(name, apps.launchable()) }
 
     override suspend fun perform(
         action: AgentAction,
@@ -90,8 +94,7 @@ class AccessibilityPhone(
     }
 
     private suspend fun type(node: UiNode, text: String, submit: Boolean): ActionResult {
-        val field = (sequenceOf(node) + node.ancestors()).firstOrNull { it.editable } ?: node
-        val info = refreshed(field)?.info ?: return gone
+        val info = refreshed(node.field())?.info ?: return gone
         if (info.isPassword) return ActionResult.Failed("This is a password field, so nothing was typed")
         if (!info.isEditable) return ActionResult.Failed("This element is not a text field")
         if (!info.isFocused && !info.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {

@@ -49,6 +49,10 @@
     <string name="bubble_type">Type an answer</string>
     <string name="bubble_continue">Continue</string>
     <string name="bubble_continue_answer">Done, please continue</string>
+    <string name="bubble_say_yes_or_no">Say yes or no, or tap a button</string>
+    <string name="bubble_tap_to_decide">Tap a button to decide</string>
+    <string name="bubble_allow">Allow</string>
+    <string name="bubble_deny">Deny</string>
     <string name="notice_hold_to_talk">Hold the mic while you talk, then let go.</string>
     <string name="notice_nothing_heard">I didn\'t hear anything. Hold the mic while you talk.</string>
     <string name="voice_no_permission">Allow the microphone in Mobiledive, so I can hear you.</string>
@@ -110,6 +114,21 @@
     <string name="speech_rate">Speech rate: %1$s</string>
     <string name="voice_try">Play a sample</string>
     <string name="voice_sample">This is how I will sound.</string>
+    <string name="safety">Safety</string>
+    <string name="safety_note">Mobiledive never types into password fields, and never acts in accessibility settings, security settings or its own settings.</string>
+    <string name="risky_words">Words that need your OK</string>
+    <plurals name="risky_words_note">
+        <item quantity="one">The agent asks you before it taps anything with this %1$d word</item>
+        <item quantity="other">The agent asks you before it taps anything with one of these %1$d words</item>
+    </plurals>
+    <string name="risky_words_hint">One word per line. End a word with * to match any ending.</string>
+    <string name="risky_words_reset">Use built-in list</string>
+    <string name="save">Save</string>
+    <string name="blocked_apps">Blocked apps</string>
+    <string name="blocked_apps_note">Banking, payment and password apps the agent can\'t read or use</string>
+    <string name="blocked_apps_explain">The agent can\'t open, read or tap in the apps you turn on here. Banking, payment and password apps it recognizes start out blocked. Check that yours are.</string>
+    <string name="blocked_apps_search">Search apps</string>
+    <string name="blocked_apps_always">Always blocked</string>
     <string name="max_steps">Step limit</string>
     <string name="max_steps_note">A task stops after %1$d steps</string>
     <string name="debug_tools">Debug tools</string>

@@ -6,6 +6,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.rainxchzed.mobiledev.ui.debug.DebugRoot
 import dev.rainxchzed.mobiledev.ui.home.HomeRoot
+import dev.rainxchzed.mobiledev.ui.settings.BlockedAppsRoot
 import dev.rainxchzed.mobiledev.ui.settings.SettingsRoot
 import kotlinx.serialization.Serializable
 
@@ -16,6 +17,9 @@ data object HomeRoute
 data object SettingsRoute
 
 @Serializable
+data object BlockedAppsRoute
+
+@Serializable
 data object DebugRoute
 
 @Composable
@@ -24,8 +28,13 @@ fun AppNavigation() {
     NavHost(navController = controller, startDestination = HomeRoute) {
         composable<HomeRoute> { HomeRoot(onOpenSettings = { controller.navigate(SettingsRoute) }) }
         composable<SettingsRoute> {
-            SettingsRoot(onBack = controller::navigateUp, onOpenDebug = { controller.navigate(DebugRoute) })
+            SettingsRoot(
+                onBack = controller::navigateUp,
+                onOpenBlockedApps = { controller.navigate(BlockedAppsRoute) },
+                onOpenDebug = { controller.navigate(DebugRoute) },
+            )
         }
+        composable<BlockedAppsRoute> { BlockedAppsRoot(onBack = controller::navigateUp) }
         composable<DebugRoute> { DebugRoot() }
     }
 }

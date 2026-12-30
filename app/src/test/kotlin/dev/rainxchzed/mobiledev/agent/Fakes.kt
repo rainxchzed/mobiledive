@@ -3,12 +3,17 @@ package dev.rainxchzed.mobiledev.agent
 import dev.rainxchzed.mobiledev.accessibility.ScreenSerializer
 import dev.rainxchzed.mobiledev.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledev.accessibility.UiNode
+import dev.rainxchzed.mobiledev.data.InstalledApp
 import dev.rainxchzed.mobiledev.llm.LlmClient
 import dev.rainxchzed.mobiledev.llm.LlmReply
 import dev.rainxchzed.mobiledev.llm.LlmRequest
 import dev.rainxchzed.mobiledev.llm.LlmResult
 import dev.rainxchzed.mobiledev.llm.TokenUsage
 import dev.rainxchzed.mobiledev.llm.ToolCall
+import dev.rainxchzed.mobiledev.safety.Confirmation
+import dev.rainxchzed.mobiledev.safety.PhoneFacts
+import dev.rainxchzed.mobiledev.safety.SafetyGuard
+import dev.rainxchzed.mobiledev.safety.SafetyRules
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -22,6 +27,11 @@ fun screen(vararg nodes: UiNode, packageName: String = "com.example", title: Str
 }
 
 fun button(text: String) = UiNode(className = "android.widget.Button", text = text, clickable = true)
+
+fun guard(rules: SafetyRules = SafetyRules()) = SafetyGuard(
+    rules,
+    PhoneFacts("dev.rainxchzed.mobiledev", "Mobiledive", setOf("com.android.settings"), setOf("Accessibility", "Security")),
+)
 
 fun call(name: String, arguments: String = "{}") = ToolCall(name, Json.parseToJsonElement(arguments).jsonObject)
 
@@ -37,6 +47,9 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
         if (screens.size > 1) screens.removeAt(0) else screens.single()
 
     var blockedUntil: CompletableDeferred<Unit>? = null
+    var apps = listOf(InstalledApp("com.example.mybank", "My Bank"), InstalledApp("com.example.clock", "Clock"))
+
+    override suspend fun findApp(name: String): InstalledApp? = AppMatcher.find(name, apps)
 
     override suspend fun perform(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult {
         performed += action
@@ -64,6 +77,8 @@ class FakeHost : AgentHost {
     var usage = TokenUsage()
     val said = mutableListOf<String>()
     var answer = "blue"
+    var allows = true
+    val confirmations = mutableListOf<Confirmation>()
     val paused = MutableStateFlow(false)
     override val corrections = MutableStateFlow(emptyList<String>())
 
@@ -86,4 +101,9 @@ class FakeHost : AgentHost {
     }
 
     override suspend fun ask(question: String): String = answer
+
+    override suspend fun confirm(confirmation: Confirmation): Boolean {
+        confirmations += confirmation
+        return allows
+    }
 }
