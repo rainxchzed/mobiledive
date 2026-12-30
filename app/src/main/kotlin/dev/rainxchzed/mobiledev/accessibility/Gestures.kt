@@ -3,19 +3,21 @@ package dev.rainxchzed.mobiledev.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import dev.rainxchzed.mobiledev.agent.ScrollDirection
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class Gestures {
-    suspend fun tap(service: AccessibilityService, bounds: Bounds): Boolean =
+    suspend fun tap(service: AgentAccessibilityService, bounds: Bounds): Boolean =
         stroke(service, pointPath(bounds), TAP_MILLIS)
 
-    suspend fun longPress(service: AccessibilityService, bounds: Bounds): Boolean =
+    suspend fun longPress(service: AgentAccessibilityService, bounds: Bounds): Boolean =
         stroke(service, pointPath(bounds), LONG_PRESS_MILLIS)
 
     // Scrolling down means showing what is below, so the finger moves up.
-    suspend fun swipe(service: AccessibilityService, bounds: Bounds, direction: ScrollDirection): Boolean {
+    suspend fun swipe(service: AgentAccessibilityService, bounds: Bounds, direction: ScrollDirection): Boolean {
         val x = bounds.centerX.toFloat()
         val y = bounds.centerY.toFloat()
         val dx = bounds.width * SWIPE_REACH
@@ -40,7 +42,13 @@ class Gestures {
         lineTo(bounds.centerX + 1f, bounds.centerY.toFloat())
     }
 
-    private suspend fun stroke(service: AccessibilityService, path: Path, millis: Long): Boolean =
+    private suspend fun stroke(service: AgentAccessibilityService, path: Path, millis: Long): Boolean {
+        val area = RectF().also { path.computeBounds(it, true) }
+        val touched = Rect().also(area::roundOut).apply { inset(-FINGER_PIXELS, -FINGER_PIXELS) }
+        return service.clearOfBubble(touched) { dispatch(service, path, millis) }
+    }
+
+    private suspend fun dispatch(service: AccessibilityService, path: Path, millis: Long): Boolean =
         suspendCancellableCoroutine { continuation ->
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, millis))
@@ -58,6 +66,7 @@ class Gestures {
         }
 
     private companion object {
+        const val FINGER_PIXELS = 4
         const val TAP_MILLIS = 60L
         const val LONG_PRESS_MILLIS = 800L
         const val SWIPE_MILLIS = 350L

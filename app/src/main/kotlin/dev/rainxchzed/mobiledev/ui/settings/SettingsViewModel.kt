@@ -7,9 +7,13 @@ import androidx.lifecycle.viewModelScope
 import dev.rainxchzed.mobiledev.data.AgentSettings
 import dev.rainxchzed.mobiledev.data.Provider
 import dev.rainxchzed.mobiledev.data.SettingsRepository
+import dev.rainxchzed.mobiledev.data.VoiceSettings
 import dev.rainxchzed.mobiledev.llm.BaseUrl
 import dev.rainxchzed.mobiledev.llm.ConnectionResult
 import dev.rainxchzed.mobiledev.llm.ConnectionTest
+import dev.rainxchzed.mobiledev.voice.RecognitionLanguages
+import dev.rainxchzed.mobiledev.voice.Speaker
+import dev.rainxchzed.mobiledev.voice.VoiceOption
 import io.ktor.http.Url
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +32,10 @@ data class SettingsState(
     val modelInput: String = "",
     val testing: Boolean = false,
     val testResult: ConnectionResult? = null,
+    val voice: VoiceSettings = VoiceSettings(),
+    val languages: List<String> = emptyList(),
+    val voices: List<VoiceOption> = emptyList(),
+    val voicesLoaded: Boolean = false,
 ) {
     val keyInput: String get() = keyField.text.toString()
     val keySaved: Boolean get() = saved.provider in saved.savedKeys
@@ -48,6 +56,10 @@ sealed interface SettingsAction {
     data class OnModelChange(val value: String) : SettingsAction
     data class OnMaxStepsChange(val steps: Int) : SettingsAction
     data object OnTestClick : SettingsAction
+    data class OnLanguagePick(val tag: String?) : SettingsAction
+    data class OnVoicePick(val name: String?) : SettingsAction
+    data class OnRateChange(val rate: Float) : SettingsAction
+    data class OnSampleClick(val text: String) : SettingsAction
     data object OnLocalNetworkAnswer : SettingsAction
 }
 
@@ -58,6 +70,8 @@ sealed interface SettingsEvent {
 class SettingsViewModel(
     private val settings: SettingsRepository,
     private val connectionTest: ConnectionTest,
+    private val speaker: Speaker,
+    private val recognitionLanguages: RecognitionLanguages,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsState())
     val state = _state.asStateFlow()
@@ -71,6 +85,11 @@ class SettingsViewModel(
             _state.update { it.copy(saved = first, urlInput = first.compatibleUrl, modelInput = first.compatibleModel) }
         }
         settings.settings.onEach { saved -> _state.update { it.copy(saved = saved) } }.launchIn(viewModelScope)
+        settings.voice.onEach(::onVoiceSettings).launchIn(viewModelScope)
+        viewModelScope.launch {
+            val languages = recognitionLanguages.supported()
+            _state.update { it.copy(languages = languages.distinct()) }
+        }
     }
 
     fun onAction(action: SettingsAction) {
@@ -99,8 +118,21 @@ class SettingsViewModel(
             }
             is SettingsAction.OnMaxStepsChange -> save { setMaxSteps(action.steps) }
             SettingsAction.OnTestClick -> onTestClick()
+            is SettingsAction.OnLanguagePick -> save { setVoiceLanguage(action.tag) }
+            is SettingsAction.OnVoicePick -> save { setVoice(action.name) }
+            is SettingsAction.OnRateChange -> save { setSpeechRate(action.rate) }
+            is SettingsAction.OnSampleClick -> {
+                speaker.stop()
+                speaker.say(action.text)
+            }
             SettingsAction.OnLocalNetworkAnswer -> test()
         }
+    }
+
+    private suspend fun onVoiceSettings(voice: VoiceSettings) {
+        _state.update { it.copy(voice = voice) }
+        val voices = speaker.voices(voice.locale())
+        _state.update { it.copy(voices = voices, voicesLoaded = true) }
     }
 
     private fun save(change: suspend SettingsRepository.() -> Unit) {

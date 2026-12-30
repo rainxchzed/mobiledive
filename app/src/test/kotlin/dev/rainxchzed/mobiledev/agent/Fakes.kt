@@ -9,6 +9,9 @@ import dev.rainxchzed.mobiledev.llm.LlmRequest
 import dev.rainxchzed.mobiledev.llm.LlmResult
 import dev.rainxchzed.mobiledev.llm.TokenUsage
 import dev.rainxchzed.mobiledev.llm.ToolCall
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -33,8 +36,11 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
     override suspend fun readScreen(): ScreenSnapshot =
         if (screens.size > 1) screens.removeAt(0) else screens.single()
 
+    var blockedUntil: CompletableDeferred<Unit>? = null
+
     override suspend fun perform(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult {
         performed += action
+        blockedUntil?.await()
         gestures += preferGesture
         return result
     }
@@ -42,10 +48,12 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
 
 class ScriptedLlm(vararg replies: LlmResult) : LlmClient {
     private val queue = replies.toMutableList()
+    var onRequest: suspend (Int) -> Unit = {}
     val requests = mutableListOf<LlmRequest>()
 
     override suspend fun next(request: LlmRequest): LlmResult {
         requests += request
+        onRequest(requests.size)
         return if (queue.size > 1) queue.removeAt(0) else queue.single()
     }
 }
@@ -54,7 +62,16 @@ class FakeHost : AgentHost {
     val statuses = mutableListOf<AgentStatus>()
     val steps = mutableListOf<String>()
     var usage = TokenUsage()
+    val said = mutableListOf<String>()
     var answer = "blue"
+    val paused = MutableStateFlow(false)
+    override val corrections = MutableStateFlow(emptyList<String>())
+
+    override suspend fun awaitResumed(): Boolean = paused.value.also { paused.first { !it } }
+
+    override fun onSay(text: String) {
+        said += text
+    }
 
     override fun onStatus(status: AgentStatus) {
         statuses += status

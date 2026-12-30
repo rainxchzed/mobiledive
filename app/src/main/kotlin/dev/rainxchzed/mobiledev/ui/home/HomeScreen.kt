@@ -49,6 +49,7 @@ import dev.rainxchzed.mobiledev.ui.common.AppIconButton
 import dev.rainxchzed.mobiledev.ui.common.Note
 import dev.rainxchzed.mobiledev.ui.common.NoticeCard
 import dev.rainxchzed.mobiledev.ui.common.Section
+import dev.rainxchzed.mobiledev.ui.common.rememberMicrophone
 import dev.rainxchzed.mobiledev.ui.common.text
 import dev.rainxchzed.mobiledev.ui.theme.MobilediveTheme
 import org.koin.androidx.compose.koinViewModel
@@ -57,8 +58,11 @@ import org.koin.androidx.compose.koinViewModel
 fun HomeRoot(onOpenSettings: () -> Unit, viewModel: HomeViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val microphone = rememberMicrophone()
     HomeScreen(
         state = state,
+        microphoneOn = microphone.allowed,
+        onAllowMicrophone = microphone.ask,
         onAction = viewModel::onAction,
         onOpenSettings = onOpenSettings,
         onTurnOnService = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
@@ -69,6 +73,8 @@ fun HomeRoot(onOpenSettings: () -> Unit, viewModel: HomeViewModel = koinViewMode
 @Composable
 fun HomeScreen(
     state: HomeState,
+    microphoneOn: Boolean,
+    onAllowMicrophone: () -> Unit,
     onAction: (HomeAction) -> Unit,
     onOpenSettings: () -> Unit,
     onTurnOnService: () -> Unit,
@@ -95,7 +101,10 @@ fun HomeScreen(
             if (!state.configured) {
                 NoticeCard(stringResource(R.string.home_no_provider), stringResource(R.string.home_open_settings), onOpenSettings)
             }
-            GoalInput(state, onAction)
+            if (!microphoneOn) {
+                NoticeCard(stringResource(R.string.home_microphone_off), stringResource(R.string.home_allow), onAllowMicrophone)
+            }
+            GoalInput(state, showVoiceHint = microphoneOn && state.serviceOn, onAction)
             RunPanel(state, onAction)
             if (state.run.steps.isNotEmpty()) StepList(state.run.steps)
         }
@@ -103,7 +112,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun GoalInput(state: HomeState, onAction: (HomeAction) -> Unit) {
+private fun GoalInput(state: HomeState, showVoiceHint: Boolean, onAction: (HomeAction) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.home_goal_label), style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
@@ -130,6 +139,7 @@ private fun GoalInput(state: HomeState, onAction: (HomeAction) -> Unit) {
                 enabled = state.canRun,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) { Text(stringResource(R.string.run)) }
+            if (showVoiceHint) Note(stringResource(R.string.home_voice_hint))
         }
     }
 }
@@ -214,6 +224,8 @@ private fun HomeScreenPreview() {
                     outcome = AgentOutcome.Finished("I set a 5 minute timer and started it."),
                 ),
             ),
+            microphoneOn = true,
+            onAllowMicrophone = {},
             onAction = {},
             onOpenSettings = {},
             onTurnOnService = {},

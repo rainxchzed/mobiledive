@@ -16,6 +16,9 @@
     <string name="home_turn_on">Turn on</string>
     <string name="home_no_provider">Add a provider and an API key to run tasks.</string>
     <string name="home_open_settings">Open settings</string>
+    <string name="home_microphone_off">The microphone is off, so you can only type tasks.</string>
+    <string name="home_allow">Allow</string>
+    <string name="home_voice_hint">Or hold the bubble in any app and say it.</string>
     <string name="home_answer_hint">Your answer</string>
     <string name="home_steps">Steps</string>
     <string name="home_tokens">%1$s tokens used: %2$s in, %3$s out</string>
@@ -36,6 +39,23 @@
     <string name="status_recents">Opening recent apps</string>
     <string name="status_notifications">Opening notifications</string>
     <string name="status_opening">Opening %1$s</string>
+
+    <string name="close">Close</string>
+    <string name="bubble_talk">Hold to talk</string>
+    <string name="bubble_silence">Stop speaking</string>
+    <string name="bubble_listening">Listening</string>
+    <string name="bubble_got_it">One moment</string>
+    <string name="bubble_answer_hint">Hold the mic to answer</string>
+    <string name="bubble_type">Type an answer</string>
+    <string name="bubble_continue">Continue</string>
+    <string name="bubble_continue_answer">Done, please continue</string>
+    <string name="notice_hold_to_talk">Hold the mic while you talk, then let go.</string>
+    <string name="notice_nothing_heard">I didn\'t hear anything. Hold the mic while you talk.</string>
+    <string name="voice_no_permission">Allow the microphone in Mobiledive, so I can hear you.</string>
+    <string name="voice_no_recognizer">This phone has no speech recognition. Type your task in the app.</string>
+    <string name="voice_language">Speech recognition doesn\'t know this language. Pick another one in settings.</string>
+    <string name="voice_offline">Speech recognition couldn\'t connect. Try again, or type your task in the app.</string>
+    <string name="voice_failed">Speech recognition stopped working. Try again.</string>
 
     <string name="outcome_stopped">Stopped.</string>
     <string name="outcome_out_of_steps">I ran out of steps after %1$d. You can raise the limit in settings.</string>
@@ -79,6 +99,17 @@
     <string name="testing">Testing</string>
     <string name="test_ok">It works. The test used %1$d tokens.</string>
     <string name="test_no_tools">The model answered but didn\'t use the tool it was given. Pick one that supports function calling.</string>
+    <string name="voice">Voice</string>
+    <string name="voice_language_label">Language</string>
+    <string name="voice_language_device">Device language (%1$s)</string>
+    <string name="voice_name_label">Spoken voice</string>
+    <string name="voice_name_auto">Best available</string>
+    <string name="voice_name_number">Voice %1$d</string>
+    <string name="voice_online">Needs a connection</string>
+    <string name="voice_none">No voice is installed for this language.</string>
+    <string name="speech_rate">Speech rate: %1$s</string>
+    <string name="voice_try">Play a sample</string>
+    <string name="voice_sample">This is how I will sound.</string>
     <string name="max_steps">Step limit</string>
     <string name="max_steps_note">A task stops after %1$d steps</string>
     <string name="debug_tools">Debug tools</string>

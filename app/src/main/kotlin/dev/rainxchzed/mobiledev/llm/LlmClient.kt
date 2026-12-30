@@ -21,8 +21,13 @@ data class TokenUsage(val input: Long = 0, val output: Long = 0) {
 }
 
 sealed interface LlmResult {
-    data class Success(val reply: LlmReply) : LlmResult
-    data class Failure(val error: LlmError, val usage: TokenUsage = TokenUsage()) : LlmResult
+    val usage: TokenUsage
+
+    data class Success(val reply: LlmReply) : LlmResult {
+        override val usage get() = reply.usage
+    }
+
+    data class Failure(val error: LlmError, override val usage: TokenUsage = TokenUsage()) : LlmResult
 }
 
 sealed interface LlmError {

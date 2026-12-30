@@ -14,6 +14,7 @@ import kotlinx.serialization.json.putJsonObject
 
 object AgentTools {
     private const val ID = "Element id from the latest screen, such as n5"
+    private const val SAY = "A few plain words to speak just before this runs, such as: Opening Telegram"
 
     val specs: List<ToolSpec> = listOf(
         tool("tap", "Tap an element. Tapping a text inside a clickable item taps that item.") { string("id", ID) },
@@ -46,7 +47,7 @@ object AgentTools {
     )
 
     sealed interface Parsed {
-        data class Valid(val action: AgentAction) : Parsed
+        data class Valid(val action: AgentAction, val say: String? = null) : Parsed
         data class Invalid(val reason: String) : Parsed
     }
 
@@ -70,7 +71,7 @@ object AgentTools {
             "done" -> args.required("summary")?.let(AgentAction::Done)
             else -> return Parsed.Invalid("There is no tool called ${call.name}")
         }
-        return action?.let(Parsed::Valid) ?: Parsed.Invalid("The arguments of ${call.name} were missing or wrong")
+        return action?.let { Parsed.Valid(it, args.required("say")) } ?: Parsed.Invalid("The arguments of ${call.name} were missing or wrong")
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -86,6 +87,11 @@ object AgentTools {
         val names = mutableListOf<String>()
 
         fun string(name: String, description: String, options: List<String>? = null) = add(name, "string", description, options)
+
+        fun optionalString(name: String, description: String) {
+            string(name, description)
+            names -= name
+        }
 
         fun boolean(name: String, description: String) = add(name, "boolean", description)
 
@@ -105,7 +111,9 @@ object AgentTools {
         val names = mutableListOf<String>()
         val schema = buildJsonObject {
             put("type", "object")
-            putJsonObject("properties") { names += Parameters(this).apply(parameters).names }
+            putJsonObject("properties") {
+                names += Parameters(this).apply(parameters).apply { optionalString("say", SAY) }.names
+            }
             putJsonArray("required") { names.forEach { add(it) } }
             put("additionalProperties", false)
         }

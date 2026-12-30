@@ -1,12 +1,17 @@
 package dev.rainxchzed.mobiledev.ui.common
 
 import android.content.res.Resources
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import dev.rainxchzed.mobiledev.R
 import dev.rainxchzed.mobiledev.agent.AgentOutcome
 import dev.rainxchzed.mobiledev.agent.AgentStatus
 import dev.rainxchzed.mobiledev.agent.GlobalKey
 import dev.rainxchzed.mobiledev.agent.ScrollDirection
 import dev.rainxchzed.mobiledev.llm.LlmError
+import dev.rainxchzed.mobiledev.ui.bubble.BubbleNotice
+import dev.rainxchzed.mobiledev.voice.SpokenText
+import dev.rainxchzed.mobiledev.voice.VoiceProblem
 
 fun AgentStatus.text(resources: Resources): String = when (this) {
     AgentStatus.Idle -> ""
@@ -36,8 +41,23 @@ fun AgentStatus.text(resources: Resources): String = when (this) {
     )
 }
 
+@Composable
+fun BubbleNotice.text(): String = stringResource(
+    when (this) {
+        BubbleNotice.HoldToTalk -> R.string.notice_hold_to_talk
+        BubbleNotice.NothingHeard -> R.string.notice_nothing_heard
+        is BubbleNotice.Problem -> when (problem) {
+            VoiceProblem.NO_PERMISSION -> R.string.voice_no_permission
+            VoiceProblem.NO_RECOGNIZER -> R.string.voice_no_recognizer
+            VoiceProblem.LANGUAGE -> R.string.voice_language
+            VoiceProblem.OFFLINE -> R.string.voice_offline
+            VoiceProblem.FAILED -> R.string.voice_failed
+        }
+    },
+)
+
 fun AgentOutcome.text(resources: Resources): String = when (this) {
-    is AgentOutcome.Finished -> summary
+    is AgentOutcome.Finished -> SpokenText.plain(summary)
     is AgentOutcome.OutOfSteps -> resources.getString(R.string.outcome_out_of_steps, steps)
     is AgentOutcome.Failed -> error.text(resources)
     AgentOutcome.Stopped -> resources.getString(R.string.outcome_stopped)

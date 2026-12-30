@@ -75,6 +75,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             ProviderForm(state, onAction)
+            VoiceForm(state, onAction)
             StepLimit(state.saved.maxSteps, onChange = { onAction(SettingsAction.OnMaxStepsChange(it)) })
             if (BuildConfig.DEBUG) {
                 OutlinedButton(onClick = onOpenDebug) { Text(stringResource(R.string.debug_tools)) }

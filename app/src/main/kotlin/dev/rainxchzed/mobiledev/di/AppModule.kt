@@ -15,10 +15,18 @@ import dev.rainxchzed.mobiledev.data.SettingsRepository
 import dev.rainxchzed.mobiledev.llm.ConnectionTest
 import dev.rainxchzed.mobiledev.llm.LlmClientFactory
 import dev.rainxchzed.mobiledev.llm.LlmHttp
+import dev.rainxchzed.mobiledev.ui.bubble.BubbleController
 import dev.rainxchzed.mobiledev.ui.debug.DebugRunner
 import dev.rainxchzed.mobiledev.ui.debug.DebugViewModel
 import dev.rainxchzed.mobiledev.ui.home.HomeViewModel
 import dev.rainxchzed.mobiledev.ui.settings.SettingsViewModel
+import dev.rainxchzed.mobiledev.voice.AndroidRecognizers
+import dev.rainxchzed.mobiledev.voice.RecognitionLanguages
+import dev.rainxchzed.mobiledev.voice.RecognizerFactory
+import dev.rainxchzed.mobiledev.voice.ReleaseCue
+import dev.rainxchzed.mobiledev.voice.Speaker
+import dev.rainxchzed.mobiledev.voice.TalkSession
+import dev.rainxchzed.mobiledev.voice.VoiceTimer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -66,7 +74,17 @@ val agentModule = module {
     singleOf(::AgentRunner)
 }
 
+val voiceModule = module {
+    singleOf(::VoiceTimer)
+    singleOf(::ReleaseCue)
+    singleOf(::Speaker)
+    singleOf(::AndroidRecognizers) { bind<RecognizerFactory>() }
+    singleOf(::TalkSession)
+    singleOf(::RecognitionLanguages)
+}
+
 val uiModule = module {
+    singleOf(::BubbleController)
     singleOf(::DebugRunner)
     viewModelOf(::DebugViewModel)
     viewModelOf(::HomeViewModel)

@@ -9,7 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -23,6 +25,7 @@ data class RunState(
     val id: Int = 0,
     val goal: String = "",
     val running: Boolean = false,
+    val paused: Boolean = false,
     val status: AgentStatus = AgentStatus.Idle,
     val steps: List<String> = emptyList(),
     val usage: TokenUsage = TokenUsage(),
@@ -39,17 +42,24 @@ class AgentRunner(
     private val _state = MutableStateFlow(RunState())
     val state = _state.asStateFlow()
 
+    // Short lines to speak while the task goes on.
+    private val _sayings = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val sayings = _sayings.asSharedFlow()
+
     private var job: Job? = null
     private var answer: CompletableDeferred<String>? = null
+    private var corrections = MutableStateFlow(emptyList<String>())
 
     @Synchronized
     fun start(goal: String) {
         if (goal.isBlank() || _state.value.running) return
         val id = _state.value.id + 1
+        val host = Host(id)
+        corrections = host.corrections
         _state.value = RunState(id = id, goal = goal.trim(), running = true, status = AgentStatus.ReadingScreen)
         job = scope.launch {
             val outcome = try {
-                execute(id, goal)
+                execute(goal, host)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -71,16 +81,26 @@ class AgentRunner(
         answer?.complete(text)
     }
 
-    fun dismissResult() = _state.update { if (it.running) it else it.copy(outcome = null) }
+    // The current action still finishes. Nothing new starts until resume or correct.
+    fun pause() = setPaused(true)
 
-    private suspend fun execute(id: Int, goal: String): AgentOutcome {
+    fun resume() = setPaused(false)
+
+    fun correct(text: String) {
+        corrections.update { it + text }
+        resume()
+    }
+
+    private fun setPaused(paused: Boolean) = _state.update { if (it.running) it.copy(paused = paused) else it }
+
+    private suspend fun execute(goal: String, host: Host): AgentOutcome {
         val config = settings.settings.first()
         val client = clients.create(config) ?: return AgentOutcome.Failed(LlmError.NotConfigured)
-        return AgentLoop(phone, client, Host(id), config.maxSteps).run(goal)
+        return AgentLoop(phone, client, host, config.maxSteps).run(goal)
     }
 
     private fun finish(id: Int, outcome: AgentOutcome) = updateRun(id) {
-        it.copy(running = false, status = AgentStatus.Idle, prompt = null, outcome = outcome)
+        it.copy(running = false, paused = false, status = AgentStatus.Idle, prompt = null, outcome = outcome)
     }
 
     // A stopped run may still be unwinding, and its late updates must not touch the next one.
@@ -88,6 +108,8 @@ class AgentRunner(
         _state.update { if (it.id == id && it.running) change(it) else it }
 
     private inner class Host(private val id: Int) : AgentHost {
+        override val corrections = MutableStateFlow(emptyList<String>())
+
         override fun onStatus(status: AgentStatus) = updateRun(id) { it.copy(status = status) }
 
         override fun onUsage(usage: TokenUsage) = updateRun(id) { it.copy(usage = it.usage + usage) }
@@ -95,6 +117,16 @@ class AgentRunner(
         override fun onStep(entry: String) {
             DebugLog.screen { entry }
             updateRun(id) { it.copy(steps = it.steps + entry) }
+        }
+
+        override fun onSay(text: String) {
+            _sayings.tryEmit(text)
+        }
+
+        override suspend fun awaitResumed(): Boolean {
+            val waits = _state.value.paused
+            _state.first { !it.paused }
+            return waits
         }
 
         override suspend fun ask(question: String): String {

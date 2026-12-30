@@ -3,9 +3,11 @@ package dev.rainxchzed.mobiledev.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.rainxchzed.mobiledev.llm.AnthropicClient
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,8 +30,17 @@ data class AgentSettings(
     }
 }
 
+data class VoiceSettings(val language: String? = null, val voice: String? = null, val rate: Float = 1f) {
+    // No saved language means the device language, and that can change at any time.
+    fun locale(): Locale = language?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+}
+
 class SettingsRepository(private val store: DataStore<Preferences>, private val vault: KeyVault) {
     val settings: Flow<AgentSettings> = store.data.map(::read).distinctUntilChanged()
+
+    val voice: Flow<VoiceSettings> = store.data
+        .map { VoiceSettings(it[VOICE_LANGUAGE], it[VOICE_NAME], it[SPEECH_RATE] ?: 1f) }
+        .distinctUntilChanged()
 
     suspend fun setProvider(provider: Provider) = put(PROVIDER, provider.name)
 
@@ -40,6 +51,20 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setCompatibleModel(model: String) = put(COMPATIBLE_MODEL, model)
 
     suspend fun setMaxSteps(steps: Int) = put(MAX_STEPS, steps)
+
+    // A voice belongs to a language, so changing the language goes back to the automatic voice.
+    suspend fun setVoiceLanguage(tag: String?) {
+        store.edit {
+            it.remove(VOICE_NAME)
+            if (tag == null) it.remove(VOICE_LANGUAGE) else it[VOICE_LANGUAGE] = tag
+        }
+    }
+
+    suspend fun setVoice(name: String?) {
+        store.edit { if (name == null) it.remove(VOICE_NAME) else it[VOICE_NAME] = name }
+    }
+
+    suspend fun setSpeechRate(rate: Float) = put(SPEECH_RATE, rate)
 
     suspend fun saveKey(provider: Provider, key: String) {
         val sealed = withContext(Dispatchers.Default) { vault.encrypt(key.trim()) }
@@ -77,6 +102,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
         val COMPATIBLE_URL = stringPreferencesKey("compatible_url")
         val COMPATIBLE_MODEL = stringPreferencesKey("compatible_model")
         val MAX_STEPS = intPreferencesKey("max_steps")
+        val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
+        val VOICE_NAME = stringPreferencesKey("voice_name")
+        val SPEECH_RATE = floatPreferencesKey("speech_rate")
 
         fun keyOf(provider: Provider) = stringPreferencesKey("sealed_key_${provider.name.lowercase()}")
     }

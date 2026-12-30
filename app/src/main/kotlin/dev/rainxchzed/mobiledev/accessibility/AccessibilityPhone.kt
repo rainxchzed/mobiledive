@@ -65,7 +65,7 @@ class AccessibilityPhone(
         }
     }
 
-    private suspend fun tap(service: AccessibilityService, node: UiNode, preferGesture: Boolean): ActionResult {
+    private suspend fun tap(service: AgentAccessibilityService, node: UiNode, preferGesture: Boolean): ActionResult {
         val target = node.clickTarget() ?: node
         val fresh = refreshed(target) ?: return gone
         if (!preferGesture && fresh.info.isClickable && fresh.info.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
@@ -75,7 +75,7 @@ class AccessibilityPhone(
         return if (gestures.tap(service, bounds)) ActionResult.Ok() else ActionResult.Failed("The tap was cancelled")
     }
 
-    private suspend fun longPress(service: AccessibilityService, node: UiNode): ActionResult {
+    private suspend fun longPress(service: AgentAccessibilityService, node: UiNode): ActionResult {
         val target = (sequenceOf(node) + node.ancestors()).firstOrNull { it.longClickable }
         if (target != null) {
             val fresh = refreshed(target) ?: return gone
@@ -119,7 +119,7 @@ class AccessibilityPhone(
     }
 
     private suspend fun scroll(
-        service: AccessibilityService,
+        service: AgentAccessibilityService,
         target: UiNode,
         direction: ScrollDirection,
     ): ActionResult {

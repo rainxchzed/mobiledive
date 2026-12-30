@@ -1,5 +1,8 @@
 package dev.rainxchzed.mobiledev.agent
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +46,16 @@ class AgentToolsTest {
     @Test
     fun `typing nothing is allowed because it clears a field`() {
         assertEquals(valid(AgentAction.Type("n1", "")), parse("type", """{"id":"n1","text":"","submit":false}"""))
+    }
+
+    @Test
+    fun `every tool takes an optional say`() {
+        AgentTools.specs.forEach { tool ->
+            assertTrue(tool.name, "say" in tool.parameters.getValue("properties").jsonObject)
+            assertTrue(tool.name, tool.parameters.getValue("required").jsonArray.none { it.jsonPrimitive.content == "say" })
+        }
+        val spoken = parse("open_app", """{"name":"Clock","say":"Opening the clock"}""")
+        assertEquals(AgentTools.Parsed.Valid(AgentAction.OpenApp("Clock"), "Opening the clock"), spoken)
     }
 
     @Test

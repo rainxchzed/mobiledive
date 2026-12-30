@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LlmClientsTest {
-    private val request = AgentPrompt.request("open clock", emptyList(), "App: Example")
+    private val request = AgentPrompt.request("open clock", emptyList(), emptyList(), "App: Example")
     private var sent: JsonObject? = null
     private var url = ""
     private var headers = emptyMap<String, String>()

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dev.rainxchzed.mobiledev.agent.AgentAction
+import dev.rainxchzed.mobiledev.agent.AgentRunner
 import dev.rainxchzed.mobiledev.agent.GlobalKey
 import dev.rainxchzed.mobiledev.agent.ScrollDirection
 import dev.rainxchzed.mobiledev.ui.debug.DebugRunner
@@ -16,6 +17,7 @@ import org.koin.core.component.inject
 // Guarded by the DUMP permission, which adb holds and ordinary apps cannot get.
 class DebugCommandReceiver : BroadcastReceiver(), KoinComponent {
     private val runner: DebugRunner by inject()
+    private val agent: AgentRunner by inject()
 
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
@@ -34,6 +36,8 @@ class DebugCommandReceiver : BroadcastReceiver(), KoinComponent {
         val command = intent.getStringExtra("do") ?: "snapshot"
         when (command) {
             "snapshot" -> runner.snapshot()
+            "run" -> agent.start(text)
+            "correct" -> agent.correct(text)
             "tap" -> runner.run(on) { AgentAction.Tap(it) }
             "long_press" -> runner.run(on) { AgentAction.LongPress(it) }
             "type" -> runner.run(on) { AgentAction.Type(it, text) }
