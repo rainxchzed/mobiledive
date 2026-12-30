@@ -23,6 +23,7 @@ You need Android 8.0 or newer and an API key.
 2. Pick a provider and enter your key. **Test connection** makes one small request to check it.
    - **Anthropic:** create a key in the Claude Console. Sonnet 5.6 is the default, and Haiku 5.5 is cheaper.
    - **OpenAI-compatible:** enter a base URL, a model name and a key. This works with services such as OpenRouter, DeepSeek and Kimi, and with a server on your own network. The model must support function calling.
+   - **OpenRouter example:** the base URL is `https://openrouter.ai/api/v1`, and the model name is `anthropic/claude-sonnet-5.6` or `anthropic/claude-haiku-5.5`.
 3. Turn on the Mobiledive accessibility service. Android 13 and newer block this at first for apps installed outside Google Play. Try to turn it on once, then open **App info**, tap the menu in the top corner, pick **Allow restricted settings**, and try again.
 4. Allow the microphone, or skip this and type your tasks.
 

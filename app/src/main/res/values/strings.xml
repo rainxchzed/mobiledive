@@ -87,7 +87,7 @@
 
     <string name="error_not_configured">Add a provider and an API key in settings first.</string>
     <string name="error_bad_key">The provider didn\'t accept your API key. Check it in settings.</string>
-    <string name="error_no_credit">Your provider account has no credit left.</string>
+    <string name="error_no_credit">Your provider account doesn\'t have enough credit.</string>
     <string name="error_not_found">The provider doesn\'t know this model or address. Check both in settings.</string>
     <string name="error_rate_limited">The provider is limiting your requests. Wait a minute and try again.</string>
     <string name="error_server_busy">The provider is having trouble right now. Try again soon.</string>

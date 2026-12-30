@@ -12,13 +12,13 @@ val keystore = Properties().apply {
 }
 
 android {
-    namespace = "dev.rainxchzed.mobiledev"
+    namespace = "dev.rainxchzed.mobiledive"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "dev.rainxchzed.mobiledev"
+        applicationId = "dev.rainxchzed.mobiledive"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

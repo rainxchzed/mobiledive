@@ -12,7 +12,7 @@ Mobiledive is an Android app that runs phone tasks for its owner. An LLM reads t
 
 ## Layout
 
-One module, `:app`, split into packages under `dev.rainxchzed.mobiledev`:
+One module, `:app`, split into packages under `dev.rainxchzed.mobiledive`:
 
 | Package | Holds |
 | --- | --- |
@@ -48,8 +48,8 @@ Koin modules are in `di/AppModule.kt`. Screens follow MVI: one state, one `onAct
 Debug builds accept commands from adb, which holds the permission they need:
 
 ```
-adb shell am broadcast -n dev.rainxchzed.mobiledev/.debug.DebugCommandReceiver --es do snapshot
-adb shell am broadcast -n dev.rainxchzed.mobiledev/.debug.DebugCommandReceiver --es do run --es text "'open the clock'"
+adb shell am broadcast -n dev.rainxchzed.mobiledive/.debug.DebugCommandReceiver --es do snapshot
+adb shell am broadcast -n dev.rainxchzed.mobiledive/.debug.DebugCommandReceiver --es do run --es text "'open the clock'"
 adb logcat -s Mobiledive
 ```
 

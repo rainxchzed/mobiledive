@@ -7,5 +7,5 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/service_description"
     android:notificationTimeout="50"
-    android:settingsActivity="dev.rainxchzed.mobiledev.MainActivity"
+    android:settingsActivity="dev.rainxchzed.mobiledive.MainActivity"
     android:summary="@string/service_summary" />
