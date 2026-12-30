@@ -16,7 +16,7 @@ object AgentTools {
     private const val ID = "Element id from the latest screen, such as n5"
     private const val SAY = "A few plain words to speak just before this runs, such as: Opening Telegram"
     private const val QUESTION =
-        "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to or confirms something: " +
+        "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to, confirms or closes everything: " +
             "a short yes or no question for the owner, such as: Send it to Mom?"
 
     val specs: List<ToolSpec> = listOf(
@@ -40,9 +40,11 @@ object AgentTools {
         },
         tool(
             "swipe",
-            "Swipe a finger across the middle of the screen. On the home screen, swiping up opens the list of all apps, " +
-                "while scrolling only turns its pages. To move through a list, use scroll instead.",
+            "Swipe a finger across the middle of the screen, or from one element. On the home screen, swiping up opens the list of all apps, " +
+                "while scrolling only turns its pages. In the recent apps, swiping up on one app closes only that app. " +
+                "To move through a list, use scroll instead.",
         ) {
+            optionalString("id", "Element to start on, such as one app in the recent apps. Leave it out for the whole screen")
             string("direction", "Where the finger moves", SwipeDirection.entries.map { it.name.lowercase() })
         },
         tool("back", "Press the Back button."),
@@ -61,6 +63,11 @@ object AgentTools {
         tool("done", "Finish the task, whether it worked or not.") {
             string("summary", "One plain sentence saying what you did")
         },
+        tool(
+            "end_conversation",
+            "Close the conversation with the owner. Only when they say goodbye to you or that they need nothing more, in any words. " +
+                "Not when they only thank you, and not when the goodbye is part of a message to someone.",
+        ),
     )
 
     sealed interface Parsed {
@@ -83,13 +90,14 @@ object AgentTools {
             }
             "swipe" -> {
                 val wanted = args.text("direction")
-                SwipeDirection.entries.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let(AgentAction::Swipe)
+                SwipeDirection.entries.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let { AgentAction.Swipe(it, args.id()) }
             }
             "back", "home", "recents", "notifications" -> AgentAction.Press(GlobalKey.valueOf(call.name.uppercase()))
             "open_app" -> args.required("name")?.let(AgentAction::OpenApp)
             "wait" -> AgentAction.Wait(args.text("ms")?.toDoubleOrNull()?.toLong() ?: DEFAULT_WAIT_MILLIS)
             "ask_user" -> args.required("question")?.let(AgentAction::AskUser)
             "done" -> args.required("summary")?.let(AgentAction::Done)
+            "end_conversation" -> AgentAction.EndConversation
             else -> return Parsed.Invalid("There is no tool called ${call.name}")
         }
         if (action == null) return Parsed.Invalid("The arguments of ${call.name} were missing or wrong")

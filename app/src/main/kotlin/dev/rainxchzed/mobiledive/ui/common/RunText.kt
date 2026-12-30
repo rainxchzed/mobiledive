@@ -70,6 +70,7 @@ fun AgentOutcome.text(resources: Resources): String = when (this) {
     AgentOutcome.OutOfTokens -> resources.getString(R.string.outcome_out_of_tokens)
     is AgentOutcome.Failed -> error.text(resources)
     AgentOutcome.Stopped -> resources.getString(R.string.outcome_stopped)
+    AgentOutcome.Goodbye -> resources.getString(R.string.outcome_goodbye)
     AgentOutcome.ServiceOff -> resources.getString(R.string.outcome_service_off)
     AgentOutcome.NoAction -> resources.getString(R.string.outcome_no_action)
     AgentOutcome.Crashed -> resources.getString(R.string.outcome_crashed)

@@ -154,19 +154,24 @@ class TalkSessionTest {
         runCurrent()
         hear(RecognizerEvent.Partial("open"))
         hear(RecognizerEvent.Final("open the clock"))
+        advanceTimeBy(1_000)
         hear(RecognizerEvent.Final("send it", sure = false))
+        advanceTimeBy(1_000)
         hear(RecognizerEvent.Ended)
         advanceTimeBy(200)
         // Words without a final result are a guess.
         hear(RecognizerEvent.Partial("go"))
         hear(RecognizerEvent.Ended)
-        advanceTimeBy(200)
+        advanceTimeBy(1_000)
         assertEquals(
             listOf(
                 Talk.Hearing("open"),
+                Talk.Hearing("open the clock"),
                 Talk.Said("open the clock"),
+                Talk.Hearing("send it"),
                 Talk.Said("send it", sure = false),
                 Talk.Silence,
+                Talk.Hearing("go"),
                 Talk.Hearing("go"),
                 Talk.Said("go", sure = false),
             ),
@@ -176,6 +181,42 @@ class TalkSessionTest {
         open.cancel()
         runCurrent()
         assertTrue(recognizer.closed)
+    }
+
+    @Test
+    fun `an open mic joins the parts of a sentence and keeps them visible`() = runTest {
+        val heard = mutableListOf<Talk>()
+        val open = async { session.converse("en-US") { heard += it } }
+        runCurrent()
+        hear(RecognizerEvent.Final("open Telegram"))
+        advanceTimeBy(700)
+        // The voice comes before the first word, and that takes longer than the pause may.
+        hear(RecognizerEvent.SpeechStarted)
+        advanceTimeBy(1_500)
+        hear(RecognizerEvent.Partial("and find"))
+        advanceTimeBy(5_000)
+        hear(RecognizerEvent.Final("and find my dad"))
+        assertEquals(Talk.Hearing("open Telegram and find my dad"), heard.last())
+        assertTrue(heard.none { it is Talk.Said })
+        advanceTimeBy(801)
+        assertEquals(Talk.Said("open Telegram and find my dad"), heard.last())
+        open.cancel()
+    }
+
+    @Test
+    fun `noise after a sentence holds it back only for a moment`() = runTest {
+        val heard = mutableListOf<Talk>()
+        val open = async { session.converse("en-US") { heard += it } }
+        runCurrent()
+        hear(RecognizerEvent.Final("open the clock"))
+        advanceTimeBy(700)
+        hear(RecognizerEvent.SpeechStarted)
+        advanceTimeBy(1_000)
+        hear(RecognizerEvent.Ended)
+        hear(RecognizerEvent.SpeechStarted)
+        advanceTimeBy(1_001)
+        assertEquals(Talk.Said("open the clock"), heard.last())
+        open.cancel()
     }
 
     @Test

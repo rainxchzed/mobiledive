@@ -65,6 +65,21 @@ class CountdownTest {
     }
 
     @Test
+    fun `a voice stops the clock until its words arrive, but noise only for a moment`() = runTest {
+        val end = countDown()
+        advanceTimeBy(4_900)
+        hear(Talk.Started)
+        advanceTimeBy(700)
+        hear(Talk.Hearing("wait"))
+        assertEquals(CountdownEnd.Cancelled, end.await())
+
+        val noisy = countDown()
+        hear(Talk.Started)
+        assertEquals(CountdownEnd.Finished, noisy.await())
+        assertEquals(5_600L + 5_500L, currentTime)
+    }
+
+    @Test
     fun `is cancelled when the phone can no longer hear a stop`() = runTest {
         assertEquals(CountdownEnd.Cancelled, countDown(5, {}) { })
         assertEquals(0L, currentTime)

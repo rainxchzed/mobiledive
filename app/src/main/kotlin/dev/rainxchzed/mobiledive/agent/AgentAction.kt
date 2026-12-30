@@ -12,12 +12,14 @@ sealed interface AgentAction {
     data class LongPress(val id: String) : AgentAction
     data class Type(val id: String, val text: String, val submit: Boolean = false) : AgentAction
     data class Scroll(val id: String, val direction: ScrollDirection) : AgentAction
-    data class Swipe(val direction: SwipeDirection) : AgentAction
+    // With an id the finger starts on that element, otherwise it crosses the middle of the screen.
+    data class Swipe(val direction: SwipeDirection, val id: String? = null) : AgentAction
     data class Press(val key: GlobalKey) : AgentAction
     data class OpenApp(val name: String) : AgentAction
     data class Wait(val millis: Long) : AgentAction
     data class AskUser(val question: String) : AgentAction
     data class Done(val summary: String) : AgentAction
+    data object EndConversation : AgentAction
 }
 
 val AgentAction.targetId: String?
@@ -26,6 +28,7 @@ val AgentAction.targetId: String?
         is AgentAction.LongPress -> id
         is AgentAction.Type -> id
         is AgentAction.Scroll -> id
+        is AgentAction.Swipe -> id
         else -> null
     }
 

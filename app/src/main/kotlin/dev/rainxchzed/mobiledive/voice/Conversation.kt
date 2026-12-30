@@ -40,6 +40,8 @@ class Conversation(
         val secondsLeft: Int? = null,
         // The last prompt that was read out in full or cut short by the owner. Only that one can get a yes.
         val asked: Pair<Int, Int>? = null,
+        // An answer that is being understood right now.
+        val judging: String? = null,
         val problem: VoiceProblem? = null,
         val nothingHeard: Boolean = false,
         val closedRun: Int = 0,
@@ -50,6 +52,9 @@ class Conversation(
     private var release = CompletableDeferred<Unit>()
     private var countdown: ((Talk) -> Unit)? = null
     private var lastSign = 0L
+    private var lastVoice = 0L
+    private var turnStartedAt = 0L
+    private var goalAt = 0L
     private var silenced = false
 
     private val _state = MutableStateFlow(ConversationState())
@@ -58,7 +63,7 @@ class Conversation(
     fun start(goal: String? = null) {
         if (!phone.isAwake()) return
         if (!own.value.open) open()
-        if (!goal.isNullOrBlank()) runner.start(Said(goal))
+        if (!goal.isNullOrBlank()) begin(Said(goal))
     }
 
     // Ends everything at once, for example when the screen turns off.
@@ -131,7 +136,13 @@ class Conversation(
     }
 
     fun hear(talk: Talk) {
+        if (talk == Talk.Started) {
+            lastVoice = phone.now()
+            countdown?.invoke(talk)
+            return
+        }
         if (talk != Talk.Silence) onSign()
+        if (own.value.hearing == null) turnStartedAt = phone.now()
         own.update { it.copy(hearing = (talk as? Talk.Hearing)?.text) }
         countdown?.invoke(talk) ?: onTalk(talk)
     }
@@ -186,6 +197,7 @@ class Conversation(
         when (talk) {
             is Talk.Hearing -> if (runner.state.value.prompt == null) runner.pause()
             Talk.Silence -> runner.resume()
+            Talk.Started -> Unit
             is Talk.Said -> onSaid(Said(talk.text, talk.sure))
         }
     }
@@ -198,25 +210,44 @@ class Conversation(
             run.prompt != null && run.prompt !is UserPrompt.Question -> onSpokenDecision(said, stop, run)
             stop -> runner.stop()
             run.prompt != null -> runner.answer(said)
-            run.running -> runner.correct(said)
-            else -> runner.start(said)
+            run.running -> if (goesOn(said.text)) goOn(said) else runner.correct(said)
+            else -> begin(said)
         }
     }
 
+    private fun begin(goal: Said) {
+        goalAt = phone.now()
+        runner.start(goal)
+    }
+
+    private fun goOn(more: Said) {
+        goalAt = phone.now()
+        runner.extend(more)
+    }
+
+    // A long pause can split a request in two. A no or a stop makes it a correction instead.
+    private fun goesOn(text: String) = turnStartedAt - goalAt <= GOES_ON_MILLIS && !SpokenCommand.objects(text)
+
     // A yes counts only for a question the owner already knew when they said it, and only when it was heard clearly.
     private fun onSpokenDecision(said: Said, stop: Boolean, run: RunState) {
-        val decision = if (stop) Decision.DENIED else YesNo.decide(said.text)
-        val counts = decision == Decision.DENIED || (decision == Decision.ALLOWED && said.sure && own.value.asked == run.id to run.prompts)
-        if (counts) return runner.decide(decision)
-        runner.correct(said)
-        runner.decide(Decision.UNCLEAR)
+        val mayAllow = said.sure && own.value.asked == run.id to run.prompts
+        val plain = if (stop) Decision.DENIED else YesNo.decide(said.text)
+        when {
+            plain == Decision.DENIED -> runner.decide(plain)
+            plain == Decision.ALLOWED && mayAllow && own.value.judging == null -> runner.decide(plain)
+            else -> {
+                own.update { it.copy(judging = said.text) }
+                runner.decide(said, mayAllow)
+            }
+        }
     }
 
     private suspend fun announce(run: RunState) {
-        own.update { it.copy(typing = false, secondsLeft = null) }
+        own.update { it.copy(typing = false, secondsLeft = null, judging = null) }
         val prompt = run.prompt
         if (prompt != null) return ask(run, prompt)
         if (run.outcome == null || run.id == own.value.closedRun) return
+        if (run.outcome == AgentOutcome.Goodbye) return end()
         if (run.outcome != AgentOutcome.Stopped) speakToOwner(phone.textOf(run.outcome))
         delay(if (run.outcome == AgentOutcome.Stopped) STOPPED_MILLIS else RESULT_MILLIS)
         own.update { it.copy(closedRun = run.id) }
@@ -238,7 +269,9 @@ class Conversation(
         own.update { it.copy(secondsLeft = null) }
         // Without a working mic the buttons decide.
         if (prompt is UserPrompt.Question || own.value.problem != null) return
-        awaitQuiet(CONFIRM_MILLIS, LONGEST_CONFIRM_MILLIS, phone::now) { if (own.value.hearing != null) phone.now() else lastSign }
+        awaitQuiet(CONFIRM_MILLIS, LONGEST_CONFIRM_MILLIS, phone::now) {
+            if (own.value.hearing != null) phone.now() else maxOf(lastSign, lastVoice)
+        }
         if (own.value.problem == null) runner.decide(Decision.UNCLEAR)
     }
 
@@ -297,7 +330,7 @@ class Conversation(
             else -> MicLook.LISTENING
         }
         val steps = if (run.id == own.closedRun) 0 else run.steps.size
-        return ConversationState(own.open, mic, own.hearing, card, run.running, steps, run.spent)
+        return ConversationState(own.open, mic, own.hearing ?: own.judging, card, run.running, steps, run.spent)
     }
 
     private companion object {
@@ -305,6 +338,7 @@ class Conversation(
         const val HANDS_ON_MILLIS = 600_000L
         const val FOREVER_MILLIS = 86_400_000L
         const val CONFIRM_MILLIS = 8_000L
+        const val GOES_ON_MILLIS = 4_000L
         const val LONGEST_CONFIRM_MILLIS = 30_000L
         const val COUNTDOWN_SECONDS = 5
         const val NOTICE_MILLIS = 3_500L

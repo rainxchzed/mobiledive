@@ -1,5 +1,6 @@
 package dev.rainxchzed.mobiledive.safety
 
+import dev.rainxchzed.mobiledive.accessibility.EnterKey
 import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.agent.AgentAction
@@ -91,6 +92,29 @@ class SafetyGuardTest {
     }
 
     @Test
+    fun `sees a search field the way the model does`() {
+        fun enter(field: UiNode) = guard.check(AgentAction.Type("n1", "komi", submit = true), screen(field), null)
+        fun node(text: String? = null, enter: EnterKey? = null, hint: String? = null, vararg inside: UiNode) =
+            UiNode(className = "android.widget.EditText", text = text, hint = hint, editable = true, enter = enter, children = inside.toList())
+        // Komi Store draws its hint as a text inside the field.
+        assertEquals(Verdict.Allow, enter(node(inside = arrayOf(text("Search repo, description…")))))
+        assertEquals(Verdict.Allow, enter(node(enter = EnterKey.SEARCH)))
+        assertTrue(enter(node(inside = arrayOf(text("Message")))) is Verdict.Confirm)
+        assertTrue(enter(node(hint = "Search or write", enter = EnterKey.SEND)) is Verdict.Confirm)
+        // What is already typed says nothing about the field.
+        assertTrue(enter(node(text = "I can't find my keys")) is Verdict.Confirm)
+        assertTrue(enter(node(text = "hi", inside = arrayOf(text("find me")))) is Verdict.Confirm)
+    }
+
+    @Test
+    fun `closing or clearing everything needs a yes`() {
+        listOf("Close all", "CLEAR ALL", "Закрыть всё", "Очистить все").forEach { assertTrue(it, tap(button(it)) is Verdict.Confirm) }
+        assertEquals("Close all apps?", confirmation(tap(button("Close all"), "Close all apps?")).question)
+        assertEquals("Tap \"Close all\" in Example?", confirmation(tap(button("Close all"), "Remove Telegram?")).question)
+        assertEquals(Verdict.Allow, tap(button("Close")))
+    }
+
+    @Test
     fun `a number needs no question unless it could be sent`() {
         fun enter(vararg nodes: UiNode) = guard.check(AgentAction.Type("n1", "20", submit = true), screen(*nodes), null)
         assertEquals(Verdict.Allow, enter(field("Page number"), button("Go")))
@@ -105,6 +129,9 @@ class SafetyGuardTest {
         assertEquals(Verdict.Allow, guard.check(up, screen(text("Swipe up for more")), null))
         assertEquals("Swipe up in Example?", confirmation(guard.check(up, screen(text("Swipe up to send")), null)).question)
         assertEquals(Way.OWNER, confirmation(guard.check(up, screen(text("Slide to pay")), null)).way)
+        val recents = screen(button("Telegram"), button("Send money"))
+        assertEquals(Verdict.Allow, guard.check(AgentAction.Swipe(SwipeDirection.UP, "n1"), recents, null))
+        assertEquals("Swipe up on \"Send money\" in Example?", confirmation(guard.check(AgentAction.Swipe(SwipeDirection.UP, "n2"), recents, null)).question)
         assertTrue(guard.check(up, guard.visible(screen(button("Clock"), packageName = "dev.rainxchzed.mobiledive")), null) is Verdict.Refuse)
     }
 

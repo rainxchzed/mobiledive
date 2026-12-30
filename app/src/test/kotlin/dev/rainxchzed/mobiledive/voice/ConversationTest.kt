@@ -137,7 +137,7 @@ class ConversationTest {
             mic.send(RecognizerEvent.Partial(text))
             test.runCurrent()
             mic.send(RecognizerEvent.Final(text, sure))
-            test.runCurrent()
+            pass(JOIN_MILLIS)
         }
 
         fun pass(millis: Long) {
@@ -493,7 +493,167 @@ class ConversationTest {
         }
     }
 
+    // From here on: what went wrong in a real voice session on December 30.
+
+    private fun judged(meaning: String) = reply("answer", """{"meaning":"$meaning"}""")
+
+    private fun Setting.judgeRequests() = llm.requests.filter { request -> request.tools.any { it.name == "answer" } }
+
+    private fun Setting.toQuestion() {
+        say("read my last message from Mom")
+        assertTrue(card is Card.Confirming)
+        pass(SPEECH_MILLIS)
+    }
+
+    @Test
+    fun `a yes in a whole sentence counts, and the judge sees only the question and the answer`() =
+        conversation(llm = ScriptedLlm(tap(chatWithMom, "Send"), judged("yes"), done)) {
+            toQuestion()
+            say("yeah go ahead and send it")
+            assertEquals(1, phone.performed.size)
+            assertEquals(
+                "The app's question: Tap \"Send\" in Chat?\nThe owner's answer: yeah go ahead and send it",
+                judgeRequests().single().user,
+            )
+        }
+
+    @Test
+    fun `a plain yes or no is decided without the model`() {
+        for (word in listOf("yes", "да", "ha")) conversation {
+            toQuestion()
+            say(word)
+            assertEquals(word, 1, phone.performed.size)
+            assertTrue(judgeRequests().isEmpty())
+        }
+        for (word in listOf("no", "нет", "yo'q")) conversation {
+            toQuestion()
+            say(word)
+            assertNothingSent()
+            assertTrue(judgeRequests().isEmpty())
+            assertTrue("The owner said no" in llm.requests.last().user)
+        }
+    }
+
+    @Test
+    fun `an answer that isn't a yes does nothing, reaches the model, and is asked about once more at most`() {
+        for (meaning in listOf("unclear", "no")) {
+            val send = chatWithMom.idOf("Send")
+            fun ask(question: String) = reply("tap", """{"id":"$send","confirm_question":"$question"}""")
+            val again = listOf(ask("Send it to Mom?"), ask("Send your message now?"))
+            val llm = if (meaning == "no") ScriptedLlm(ask("Send it?"), judged("no"), *again.toTypedArray(), done)
+            else ScriptedLlm(ask("Send it?"), judged("unclear"), again[0], judged("unclear"), again[1], done)
+            conversation(llm = llm) {
+                toQuestion()
+                say("well maybe the other one")
+                assertTrue("(\"well maybe the other one\")" in llm.requests[2].user)
+                assertFalse("Corrections from the owner" in llm.requests[2].user)
+                pass(SPEECH_MILLIS)
+                if (meaning == "unclear") say("I don't know")
+                pass(20_000)
+                assertNothingSent()
+                assertEquals(if (meaning == "no") 1 else 2, runner.state.value.prompts)
+                assertEquals("Finished", voice.lines.last())
+            }
+        }
+    }
+
+    @Test
+    fun `a no while the judge is still thinking wins`() =
+        conversation(llm = ScriptedLlm(tap(chatWithMom, "Send"), judged("yes"), done)) {
+            llm.onRequest = { if (it == 2) delay(3_000) }
+            toQuestion()
+            say("yeah go ahead and send it")
+            assertEquals("yeah go ahead and send it", state.hearing)
+            say("no")
+            pass(20_000)
+            assertNothingSent()
+        }
+
+    @Test
+    fun `more words while the judge is thinking are judged together`() =
+        conversation(llm = ScriptedLlm(tap(chatWithMom, "Send"), judged("unclear"), done)) {
+            // The first verdict never comes, because the answer went on.
+            llm.onRequest = { if (it == 2) delay(3_000) }
+            toQuestion()
+            say("yeah send it")
+            say("but only tomorrow")
+            pass(20_000)
+            assertNothingSent()
+            assertTrue(judgeRequests().last().user.endsWith("yeah send it but only tomorrow"))
+        }
+
+    @Test
+    fun `an unsure or early answer is not even judged`() = conversation {
+        toQuestion()
+        say("yeah go ahead and send it", sure = false)
+        assertNothingSent()
+        assertTrue(judgeRequests().isEmpty())
+    }
+
+    @Test
+    fun `starting to answer just before the limit keeps the question open`() = conversation {
+        toQuestion()
+        pass(7_900)
+        mic.send(RecognizerEvent.SpeechStarted)
+        pass(1_400)
+        assertTrue(card is Card.Confirming)
+        say("yes")
+        assertEquals(1, phone.performed.size)
+    }
+
+    @Test
+    fun `a goodbye in any words ends the conversation`() {
+        val goodbye = "it is bye to you bye see you later"
+        val end = reply("end_conversation")
+        conversation(llm = ScriptedLlm(end)) {
+            say(goodbye)
+            assertFalse(state.open)
+            assertFalse(muted)
+        }
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), end)) {
+            llm.onRequest = { delay(1_000) }
+            say("find the first one")
+            pass(1_500)
+            say(goodbye)
+            pass(5_000)
+            assertFalse(state.open)
+        }
+        conversation(llm = ScriptedLlm(tap(chatWithMom, "Send"), judged("unclear"), end)) {
+            toQuestion()
+            say(goodbye)
+            assertFalse(state.open)
+            assertNothingSent()
+        }
+    }
+
+    @Test
+    fun `a pause does not split a sentence, and its words stay visible`() = conversation(llm = ScriptedLlm(done)) {
+        mic.send(RecognizerEvent.Partial("open the camera"))
+        mic.send(RecognizerEvent.Final("open the camera"))
+        pass(600)
+        assertEquals("open the camera", state.hearing)
+        assertTrue(llm.requests.isEmpty())
+        say("and take a picture")
+        assertTrue("Goal: open the camera and take a picture\n" in llm.requests.single().user)
+    }
+
+    @Test
+    fun `a longer pause still makes one request while nothing was done`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), done)) {
+            llm.onRequest = { delay(3_000) }
+            say("open Telegram")
+            pass(2_000)
+            say("and find the chat with my dad")
+            pass(4_000)
+            assertEquals(1, phone.performed.size)
+            assertTrue("Goal: open Telegram and find the chat with my dad\n" in llm.requests.last().user)
+            assertFalse("Corrections" in llm.requests.last().user)
+        }
+
     private companion object {
         const val SPEECH_MILLIS = 1_000L
+
+        // How long the app waits for the rest of a sentence.
+        const val JOIN_MILLIS = 800L
     }
 }

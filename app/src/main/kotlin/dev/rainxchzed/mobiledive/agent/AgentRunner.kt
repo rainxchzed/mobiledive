@@ -19,6 +19,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -66,7 +68,7 @@ class AgentRunner(
 
     private var job: Job? = null
     private var answer: CompletableDeferred<String>? = null
-    private var decision: CompletableDeferred<Decision>? = null
+    private var replies: Channel<Reply>? = null
     private var corrections = MutableStateFlow(emptyList<String>())
 
     // What the owner said themselves for this task, and for the one before it in the same conversation.
@@ -91,11 +93,26 @@ class AgentRunner(
     @Synchronized
     fun start(goal: Said) {
         if (goal.text.isBlank() || _state.value.running) return
+        begin(goal, before = said.value)
+    }
+
+    // The owner went on talking before anything was done, so both parts are one goal.
+    @Synchronized
+    fun extend(more: Said) {
+        val run = _state.value
+        val untouched = run.running && run.prompt == null && run.steps.isEmpty() &&
+            (run.status == AgentStatus.Thinking || run.status == AgentStatus.ReadingScreen)
+        if (!untouched) return correct(more)
+        job?.cancel()
+        begin(Said("${run.goal} ${more.text.trim()}", said.value.all { it.sure } && more.sure), saidBefore)
+    }
+
+    private fun begin(goal: Said, before: List<Said>) {
         val id = _state.value.id + 1
         earlier = (earlier + _state.value).filter { run -> run.endedAt?.let { it.elapsedNow() < MEMORY } == true }.takeLast(MAX_EARLIER)
         val host = Host(id)
         corrections = host.corrections
-        saidBefore = said.value
+        saidBefore = before
         said = MutableStateFlow(listOf(goal))
         _state.value = RunState(
             id = id,
@@ -129,8 +146,13 @@ class AgentRunner(
         this.answer?.complete(answer.text)
     }
 
-    fun decide(answer: Decision) {
-        decision?.complete(answer)
+    fun decide(decision: Decision) {
+        replies?.trySend(Reply.Plain(decision))
+    }
+
+    // Longer answers go to the judge. A yes that was hard to hear, or came before the question, never counts.
+    fun decide(answer: Said, mayAllow: Boolean) {
+        replies?.trySend(Reply.Words(answer, mayAllow))
     }
 
     // The current action still finishes. Nothing new starts until resume or correct.
@@ -148,10 +170,11 @@ class AgentRunner(
 
     private suspend fun execute(goal: String, host: Host): AgentOutcome {
         val setup = setups.read() ?: return AgentOutcome.Failed(LlmError.NotConfigured)
-        host.setBudget(setup.tokenBudget)
+        val client = timed(setup.client)
+        host.prepare(client, setup.tokenBudget)
         val (now, before) = said to saidBefore
         val guard = SafetyGuard(setup.rules, setup.facts) { OwnerWords(now.value, before) }
-        return AgentLoop(phone, timed(setup.client), host, guard, setup.maxSteps, earlier.map(::past)).run(goal)
+        return AgentLoop(phone, client, host, guard, setup.maxSteps, earlier.map(::past)).run(goal)
     }
 
     private fun past(run: RunState) = PastTask(
@@ -159,6 +182,7 @@ class AgentRunner(
         when (val outcome = run.outcome) {
             is AgentOutcome.Finished -> outcome.summary
             AgentOutcome.Stopped -> "the owner stopped it"
+            AgentOutcome.Goodbye -> "the owner said goodbye"
             else -> "it wasn't finished"
         },
     )
@@ -179,11 +203,23 @@ class AgentRunner(
     private fun updateRun(id: Int, change: (RunState) -> RunState) =
         _state.update { if (it.id == id && it.running) change(it) else it }
 
+    private sealed interface Reply {
+        data class Plain(val decision: Decision) : Reply
+        data class Words(val said: Said, val mayAllow: Boolean) : Reply
+        data class Judged(val decision: Decision, val answers: Int) : Reply
+    }
+
     private inner class Host(private val id: Int) : AgentHost {
         override val corrections = MutableStateFlow(emptyList<String>())
         private var tokenBudget = 0
+        private lateinit var judge: AnswerJudge
 
-        fun setBudget(tokens: Int) {
+        fun prepare(client: LlmClient, tokens: Int) {
+            judge = AnswerJudge(client, ::onUsage)
+            setBudget(tokens)
+        }
+
+        private fun setBudget(tokens: Int) {
             tokenBudget = tokens
             updateRun(id) { it.copy(spent = it.spent.copy(budget = tokens * (1L + extensions))) }
         }
@@ -209,17 +245,20 @@ class AgentRunner(
             return waits
         }
 
-        override suspend fun ask(question: String, handsOn: Boolean): String =
-            replyTo(UserPrompt.Question(question, handsOn), CompletableDeferred<String>().also { answer = it })
+        override suspend fun ask(question: String, handsOn: Boolean): String {
+            val reply = CompletableDeferred<String>().also { answer = it }
+            return showing(UserPrompt.Question(question, handsOn)) { reply.await() }
+        }
 
-        override suspend fun confirm(confirmation: Confirmation): Decision =
-            replyTo(UserPrompt.Confirm(confirmation), CompletableDeferred<Decision>().also { decision = it })
+        // The judge gets the app's own description, because the model wrote the question that was spoken.
+        override suspend fun confirm(confirmation: Confirmation): Answer =
+            decideOn(UserPrompt.Confirm(confirmation), "${confirmation.fact}?")
 
         override fun outOfTokens(): Boolean = _state.value.spent.let { it.tokens >= it.budget }
 
         override suspend fun keepGoing(limit: Limit): Boolean {
-            val reply = replyTo(UserPrompt.KeepGoing(limit), CompletableDeferred<Decision>().also { decision = it })
-            if (reply != Decision.ALLOWED) return false
+            val question = "The task reached its limit of ${if (limit is Limit.Steps) "steps" else "tokens"}. Go on with it?"
+            if (decideOn(UserPrompt.KeepGoing(limit), question).decision != Decision.ALLOWED) return false
             if (limit == Limit.Tokens) {
                 extensions++
                 setBudget(tokenBudget)
@@ -227,10 +266,43 @@ class AgentRunner(
             return true
         }
 
-        private suspend fun <T> replyTo(prompt: UserPrompt, reply: CompletableDeferred<T>): T {
+        // Whatever the owner adds while the judge is thinking counts too, so an older verdict is dropped.
+        private suspend fun decideOn(prompt: UserPrompt, question: String): Answer {
+            val incoming = Channel<Reply>(Channel.UNLIMITED).also { replies = it }
+            val heard = mutableListOf<Said>()
+            fun words() = heard.joinToString(" ") { it.text }
+            val decision = showing(prompt) {
+                coroutineScope {
+                    var judging: Job? = null
+                    var decision: Decision? = null
+                    while (decision == null) {
+                        when (val reply = incoming.receive()) {
+                            is Reply.Plain -> decision = reply.decision
+                            is Reply.Judged -> if (reply.answers == heard.size) decision = reply.decision
+                            is Reply.Words -> {
+                                heard += reply.said
+                                judging?.cancel()
+                                val (words, answers) = words() to heard.size
+                                if (reply.mayAllow) {
+                                    judging = launch { incoming.send(Reply.Judged(judge.decide(question, words), answers)) }
+                                } else {
+                                    decision = Decision.UNCLEAR
+                                }
+                            }
+                        }
+                    }
+                    judging?.cancel()
+                    decision
+                }
+            }
+            if (decision != Decision.ALLOWED) said.update { it + heard }
+            return Answer(decision, words().ifEmpty { null })
+        }
+
+        private suspend fun <T> showing(prompt: UserPrompt, reply: suspend () -> T): T {
             updateRun(id) { it.copy(prompt = prompt, prompts = it.prompts + 1) }
             return try {
-                reply.await()
+                reply()
             } finally {
                 updateRun(id) { it.copy(prompt = null) }
             }

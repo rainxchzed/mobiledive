@@ -78,8 +78,14 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
 
     override suspend fun findApp(name: String): InstalledApp? = AppMatcher.find(name, apps)
 
+    // How many Back presses it takes until nothing covers the screen any more.
+    var covers = 0
+
+    override suspend fun isCovered(): Boolean = covers > 0
+
     override suspend fun perform(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult {
         performed += action
+        if (action == AgentAction.Press(GlobalKey.BACK) && covers > 0) covers--
         blockedUntil?.await()
         gestures += preferGesture
         return result
@@ -105,6 +111,7 @@ class FakeHost : AgentHost {
     val said = mutableListOf<String>()
     var answer = "blue"
     var decision = Decision.ALLOWED
+    var words: String? = null
     val confirmations = mutableListOf<Confirmation>()
     val paused = MutableStateFlow(false)
     override val corrections = MutableStateFlow(emptyList<String>())
@@ -146,8 +153,8 @@ class FakeHost : AgentHost {
         return answer
     }
 
-    override suspend fun confirm(confirmation: Confirmation): Decision {
+    override suspend fun confirm(confirmation: Confirmation): Answer {
         confirmations += confirmation
-        return decision
+        return Answer(decision, words)
     }
 }

@@ -1,6 +1,7 @@
 package dev.rainxchzed.mobiledive.voice
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,9 +24,19 @@ suspend fun countDown(
 ): CountdownEnd = coroutineScope {
     val end = CompletableDeferred<CountdownEnd>()
     val talking = MutableStateFlow(false)
+    var expecting: Job? = null
     val listening = launch {
         listen { talk ->
+            expecting?.cancel()
             when (talk) {
+                // The words come a moment after the voice, and one of them may be stop.
+                Talk.Started -> {
+                    talking.value = true
+                    expecting = launch {
+                        delay(WORDS_MILLIS)
+                        talking.value = false
+                    }
+                }
                 is Talk.Hearing ->
                     if (SpokenCommand.objects(talk.text)) end.complete(CountdownEnd.Cancelled) else talking.value = !SpokenCommand.agrees(talk.text)
                 is Talk.Said -> when {
@@ -64,3 +75,4 @@ suspend fun awaitQuiet(limit: Long, longest: Long, now: () -> Long, lastSign: ()
 }
 
 private const val SECOND = 1_000L
+private const val WORDS_MILLIS = 1_500L

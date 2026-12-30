@@ -97,6 +97,7 @@
     <string name="voice_failed">Speech recognition stopped working. Try again.</string>
 
     <string name="outcome_stopped">Stopped.</string>
+    <string name="outcome_goodbye">Bye.</string>
     <plurals name="outcome_out_of_steps">
         <item quantity="one">I stopped after %1$d step.</item>
         <item quantity="other">I stopped after %1$d steps.</item>

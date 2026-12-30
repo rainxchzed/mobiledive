@@ -21,6 +21,12 @@ class ScreenSerializerTest {
     }
 
     @Test
+    fun `says what the Enter key does in a field`() {
+        val field = UiNode(className = "android.widget.EditText", hint = "Name", editable = true, enter = EnterKey.SEARCH)
+        assertEquals(listOf("n1 field \"Name\" enter=search editable"), lines(group(field)).drop(1))
+    }
+
+    @Test
     fun `gives one line per kept node with id, role, label and flags`() {
         val root = group(
             UiNode(className = "android.widget.Button", text = "Save", clickable = true),

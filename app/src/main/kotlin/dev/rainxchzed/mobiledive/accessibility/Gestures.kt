@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import dev.rainxchzed.mobiledive.agent.ScrollDirection
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -30,6 +31,14 @@ class Gestures {
             ScrollDirection.LEFT -> path.line(x - dx, y, x + dx, y)
         }
         return stroke(service, path, SWIPE_MILLIS)
+    }
+
+    // From the middle of an element to the edge of the screen.
+    suspend fun fling(service: AgentAccessibilityService, from: Bounds, screen: Bounds, direction: SwipeDirection): Boolean {
+        val margin = screen.height * EDGE_SHARE
+        val end = if (direction == SwipeDirection.UP) screen.top + margin else screen.bottom - margin
+        val x = from.centerX.toFloat()
+        return stroke(service, Path().apply { line(x, from.centerY.toFloat(), x, end) }, SWIPE_MILLIS)
     }
 
     private fun Path.line(fromX: Float, fromY: Float, toX: Float, toY: Float) {
@@ -71,5 +80,6 @@ class Gestures {
         const val LONG_PRESS_MILLIS = 800L
         const val SWIPE_MILLIS = 350L
         const val SWIPE_REACH = 0.3f
+        const val EDGE_SHARE = 0.05f
     }
 }

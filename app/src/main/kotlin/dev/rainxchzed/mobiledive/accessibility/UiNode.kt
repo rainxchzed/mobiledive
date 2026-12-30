@@ -1,5 +1,8 @@
 package dev.rainxchzed.mobiledive.accessibility
 
+// What the Enter key of the keyboard does in a field, when Android says so.
+enum class EnterKey { SEARCH, SEND, GO, NEXT, DONE }
+
 data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val centerX: Int get() = (left + right) / 2
     val centerY: Int get() = (top + bottom) / 2
@@ -26,6 +29,7 @@ class UiNode(
     val password: Boolean = false,
     val enabled: Boolean = true,
     val selected: Boolean = false,
+    val enter: EnterKey? = null,
     val bounds: Bounds = Bounds(0, 0, 100, 100),
     val children: List<UiNode> = emptyList(),
     val handle: Any? = null,
@@ -52,6 +56,10 @@ class UiNode(
     fun ancestors(): Sequence<UiNode> = generateSequence(parent) { it.parent }
 
     fun clickTarget(): UiNode? = (sequenceOf(this) + ancestors()).firstOrNull { it.clickable }
+
+    // The text shown in an empty field. Some apps draw it as a separate text inside the field.
+    fun placeholders(): List<String> =
+        if (text.notBlank() != null) emptyList() else descendants().filter { it.visible }.mapNotNull { it.label }.toList()
 
     // Models often name the label inside a text field instead of the field.
     fun field(): UiNode = (sequenceOf(this) + ancestors()).firstOrNull { it.editable } ?: this

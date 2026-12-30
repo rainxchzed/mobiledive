@@ -1,10 +1,12 @@
 package dev.rainxchzed.mobiledive.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.view.accessibility.AccessibilityWindowInfo
 import dev.rainxchzed.mobiledive.agent.ActionResult
 import dev.rainxchzed.mobiledive.agent.AgentAction
 import dev.rainxchzed.mobiledive.agent.AppMatcher
@@ -33,6 +35,16 @@ class AccessibilityPhone(
     override suspend fun findApp(name: String): InstalledApp? =
         withContext(Dispatchers.Default) { AppMatcher.find(name, apps.launchable()) }
 
+    // The recent apps or a dialog that an action opened, as long as it stays in front.
+    @Volatile
+    private var opened: Int? = null
+
+    override suspend fun isCovered(): Boolean = withContext(Dispatchers.Default) {
+        val service = connection.service.value ?: return@withContext false
+        val window = reader.targetWindow(service) ?: return@withContext false
+        window.isSystemPanel() || window.id == opened
+    }
+
     override suspend fun perform(
         action: AgentAction,
         screen: ScreenSnapshot,
@@ -40,16 +52,62 @@ class AccessibilityPhone(
     ): ActionResult = withContext(Dispatchers.Default) {
         val service = connection.service.value ?: return@withContext ActionResult.Failed("The accessibility service is off")
         val result = when (action) {
-            is AgentAction.Swipe -> swipe(service, action.direction, screen)
+            is AgentAction.Swipe -> swipe(service, action, screen)
             is AgentAction.Press -> press(service, action.key)
             is AgentAction.OpenApp -> openApp(service, action.name)
-            is AgentAction.Wait -> ActionResult.Ok().also { delay(action.millis.coerceIn(0, MAX_WAIT_MILLIS)) }
-            is AgentAction.AskUser, is AgentAction.Done -> ActionResult.Ok()
+            is AgentAction.Wait -> waitFor(screen, action.millis.coerceIn(0, MAX_WAIT_MILLIS))
+            is AgentAction.AskUser, is AgentAction.Done, AgentAction.EndConversation -> ActionResult.Ok()
             else -> onElement(service, action, screen, preferGesture)
         }
+        if (result is ActionResult.Ok) awaitEffect(action, screen)
         settler.await()
+        remember(service, action)
         result
     }
+
+    // The screen can take a moment to react, and reading it too early looks as if nothing happened.
+    private suspend fun awaitEffect(action: AgentAction, screen: ScreenSnapshot) {
+        val limit = when (action) {
+            is AgentAction.Press -> KEY_EFFECT_MILLIS
+            is AgentAction.Tap, is AgentAction.LongPress, is AgentAction.Swipe, is AgentAction.Scroll -> EFFECT_MILLIS
+            is AgentAction.Type -> if (action.submit) EFFECT_MILLIS else return
+            else -> return
+        }
+        withTimeoutOrNull(limit) { while (reader.capture()?.text == screen.text) delay(POLL_MILLIS) }
+    }
+
+    // Ends as soon as something new shows up. Clocks and progress numbers don't count.
+    private suspend fun waitFor(screen: ScreenSnapshot, millis: Long): ActionResult {
+        fun String.withoutNumbers() = filterNot(Char::isDigit)
+        val before = screen.text.withoutNumbers()
+        val changed = withTimeoutOrNull(millis) {
+            while (reader.capture()?.text?.withoutNumbers() == before) delay(POLL_MILLIS)
+        }
+        return ActionResult.Ok(if (changed != null) "the screen changed" else "nothing changed in that time")
+    }
+
+    private fun remember(service: AgentAccessibilityService, action: AgentAction) {
+        val window = reader.targetWindow(service)
+        opened = when {
+            window == null -> null
+            action == AgentAction.Press(GlobalKey.RECENTS) -> window.id
+            action !is AgentAction.Press && window.id == opened -> opened
+            isDialog(service, window) -> window.id
+            else -> null
+        }
+    }
+
+    // A dialog is the only app window there is, and it doesn't fill the screen.
+    private fun isDialog(service: AgentAccessibilityService, window: AccessibilityWindowInfo): Boolean {
+        if (service.windows.count { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } != 1) return false
+        val area = Rect().also(window::getBoundsInScreen)
+        val display = service.resources.displayMetrics
+        return area.width() < display.widthPixels * FULL_SHARE || area.height() < display.heightPixels * FULL_SHARE
+    }
+
+    // The notification shade, quick settings, or another panel of the system in front of the app.
+    private fun AccessibilityWindowInfo.isSystemPanel(): Boolean =
+        type == AccessibilityWindowInfo.TYPE_SYSTEM && root?.packageName == SYSTEM_UI
 
     private suspend fun onElement(
         service: AgentAccessibilityService,
@@ -138,13 +196,19 @@ class AccessibilityPhone(
 
     private suspend fun swipe(
         service: AgentAccessibilityService,
-        direction: SwipeDirection,
+        action: AgentAction.Swipe,
         screen: ScreenSnapshot,
     ): ActionResult {
         if (reader.targetWindow(service)?.id != screen.windowId) return moved
         val bounds = screen.root?.bounds ?: return moved
-        val reveals = if (direction == SwipeDirection.UP) ScrollDirection.DOWN else ScrollDirection.UP
-        return if (gestures.swipe(service, bounds, reveals)) ActionResult.Ok() else ActionResult.Failed("The swipe was cancelled")
+        val done = if (action.id == null) {
+            gestures.swipe(service, bounds, if (action.direction == SwipeDirection.UP) ScrollDirection.DOWN else ScrollDirection.UP)
+        } else {
+            val node = screen.nodes[action.id] ?: return ActionResult.Failed("There is no element ${action.id} on the latest screen")
+            val start = refreshed(node)?.node?.bounds ?: return gone
+            gestures.fling(service, start, bounds, action.direction)
+        }
+        return if (done) ActionResult.Ok() else ActionResult.Failed("The swipe was cancelled")
     }
 
     // Models often name a title or a row, and mean the list it belongs to.
@@ -176,11 +240,27 @@ class AccessibilityPhone(
         val app = AppMatcher.find(name, installed) ?: return ActionResult.Failed(
             "No app matches \"$name\". Closest: ${AppMatcher.suggestions(name, installed).joinToString()}",
         )
+        closePanels(service)
+        val before = inFront(service)
         if (!apps.launch(app)) return ActionResult.Failed("${app.label} could not be opened")
-        withTimeoutOrNull(APP_START_MILLIS) {
-            while (reader.targetWindow(service)?.root?.packageName != app.packageName) delay(APP_POLL_MILLIS)
+        val opened = withTimeoutOrNull(APP_START_MILLIS) { while (inFront(service) != app.packageName) delay(APP_POLL_MILLIS) }
+        if (opened != null) return ActionResult.Ok("Opened ${app.label}")
+        val front = inFront(service)
+        val name = front?.let(reader::appLabel) ?: "Something else"
+        // Some apps start under the name of another package.
+        return if (front != before) ActionResult.Ok("Started ${app.label}, and \"$name\" is in front now")
+        else ActionResult.Failed("${app.label} did not come to the front. \"$name\" is still there")
+    }
+
+    private fun inFront(service: AgentAccessibilityService): String? = reader.targetWindow(service)?.root?.packageName?.toString()
+
+    // An app opens behind the notification shade and stays there.
+    private suspend fun closePanels(service: AgentAccessibilityService) {
+        repeat(MAX_PANELS) {
+            if (reader.targetWindow(service)?.isSystemPanel() != true) return
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            withTimeoutOrNull(EFFECT_MILLIS) { while (reader.targetWindow(service)?.isSystemPanel() == true) delay(POLL_MILLIS) }
         }
-        return ActionResult.Ok("Opened ${app.label}")
     }
 
     private class Fresh(val info: AccessibilityNodeInfo, val node: UiNode)
@@ -198,6 +278,12 @@ class AccessibilityPhone(
         const val ENTER_DELAY_MILLIS = 150L
         const val APP_START_MILLIS = 4_000L
         const val APP_POLL_MILLIS = 100L
+        const val KEY_EFFECT_MILLIS = 2_000L
+        const val EFFECT_MILLIS = 1_000L
+        const val POLL_MILLIS = 150L
+        const val MAX_PANELS = 3
+        const val FULL_SHARE = 0.85f
+        const val SYSTEM_UI = "com.android.systemui"
         val moved = ActionResult.Failed("The screen changed before the action ran, so nothing was done")
         val gone = ActionResult.Failed("That element changed or is gone, so nothing was done")
     }

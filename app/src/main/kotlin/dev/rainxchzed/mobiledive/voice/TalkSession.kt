@@ -1,8 +1,11 @@
 package dev.rainxchzed.mobiledive.voice
 
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -25,6 +28,9 @@ sealed interface Talk {
     data class Hearing(val text: String) : Talk
     data class Said(val text: String, val sure: Boolean = true) : Talk
     data object Silence : Talk
+
+    // The recognizer noticed a voice, or a noise, and has no words yet.
+    data object Started : Talk
 }
 
 class TalkSession(private val recognizers: RecognizerFactory) {
@@ -94,48 +100,99 @@ class TalkSession(private val recognizers: RecognizerFactory) {
     }
 
     // Keeps the mic open until it is cancelled, and returns only when the phone can't listen.
-    suspend fun converse(language: String, onTalk: (Talk) -> Unit): VoiceProblem {
-        val events = Channel<RecognizerEvent>(Channel.UNLIMITED)
+    // Phrases with a short pause between them are one turn. Its words stay visible while it waits for more.
+    suspend fun converse(language: String, onTalk: (Talk) -> Unit): VoiceProblem = coroutineScope {
+        // A null says that nothing more came.
+        val events = Channel<RecognizerEvent?>(Channel.UNLIMITED)
         val recognizer = recognizers.create(language) { events.trySend(it) }
+        val phrases = mutableListOf<Talk.Said>()
         var partial = ""
+        var waiting: Job? = null
+        var waitedLonger = false
         var failures = 0
-        fun finish(text: String, sure: Boolean) {
-            partial = ""
-            onTalk(if (text.isBlank()) Talk.Silence else Talk.Said(text.trim(), sure))
+        var problem: VoiceProblem? = null
+
+        fun waitForMore(millis: Long) {
+            waiting?.cancel()
+            waiting = launch {
+                delay(millis)
+                events.send(null)
+            }
         }
+
+        fun textWith(more: String = "") = (phrases.map { it.text } + more).filter { it.isNotBlank() }.joinToString(" ")
+
+        fun endPhrase(text: String, sure: Boolean) {
+            partial = ""
+            if (text.isBlank()) return if (phrases.isEmpty()) onTalk(Talk.Silence) else Unit
+            phrases += Talk.Said(text.trim(), sure)
+            waitedLonger = false
+            onTalk(Talk.Hearing(textWith()))
+            waitForMore(JOIN_MILLIS)
+        }
+
+        fun endTurn() {
+            waiting?.cancel()
+            if (phrases.isEmpty()) return
+            val turn = Talk.Said(textWith(), phrases.all { it.sure })
+            phrases.clear()
+            onTalk(turn)
+        }
+
         try {
             recognizer.startPhrase()
-            while (true) {
+            while (problem == null) {
                 when (val event = events.receive()) {
-                    RecognizerEvent.SpeechStarted -> continue
-                    is RecognizerEvent.Partial -> {
-                        if (event.text.isBlank()) continue
-                        partial = event.text
-                        failures = 0
-                        onTalk(Talk.Hearing(partial))
+                    null -> {
+                        if (partial.isEmpty()) endTurn()
                         continue
                     }
-                    is RecognizerEvent.Final -> finish(event.text.ifBlank { partial }, sure = event.sure && event.text.isNotBlank())
+                    RecognizerEvent.SpeechStarted -> {
+                        onTalk(Talk.Started)
+                        // A voice without words yet is worth waiting for, but noise sounds the same.
+                        if (phrases.isNotEmpty() && partial.isEmpty() && !waitedLonger) {
+                            waitedLonger = true
+                            waitForMore(WORDS_MILLIS)
+                        }
+                        continue
+                    }
+                    is RecognizerEvent.Partial -> {
+                        if (event.text.isBlank()) continue
+                        waiting?.cancel()
+                        partial = event.text
+                        failures = 0
+                        onTalk(Talk.Hearing(textWith(partial.trim())))
+                        continue
+                    }
+                    is RecognizerEvent.Final -> endPhrase(event.text.ifBlank { partial }, sure = event.sure && event.text.isNotBlank())
                     RecognizerEvent.Ended -> {
-                        finish(partial, sure = false)
+                        endPhrase(partial, sure = false)
                         delay(RESTART_MILLIS)
                     }
                     is RecognizerEvent.Failed -> {
-                        finish(partial, sure = false)
+                        endPhrase(partial, sure = false)
+                        endTurn()
                         val passing = event.problem == VoiceProblem.OFFLINE || event.problem == VoiceProblem.FAILED
-                        if (!passing || ++failures == MAX_FAILURES) return event.problem
+                        if (!passing || ++failures == MAX_FAILURES) {
+                            problem = event.problem
+                            continue
+                        }
                         delay(RETRY_MILLIS)
                     }
                 }
                 recognizer.startPhrase()
             }
+            problem
         } finally {
+            waiting?.cancel()
             recognizer.close()
         }
     }
 
     private companion object {
         const val RESTART_MILLIS = 120L
+        const val JOIN_MILLIS = 800L
+        const val WORDS_MILLIS = 2_000L
         const val LAST_WORDS_MILLIS = 2_000L
         const val MAX_SILENT_PASSES = 20
         const val MAX_FAILURES = 3

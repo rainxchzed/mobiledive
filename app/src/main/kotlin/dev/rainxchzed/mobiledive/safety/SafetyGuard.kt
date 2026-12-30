@@ -1,5 +1,6 @@
 package dev.rainxchzed.mobiledive.safety
 
+import dev.rainxchzed.mobiledive.accessibility.EnterKey
 import dev.rainxchzed.mobiledive.accessibility.ScreenSerializer
 import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
@@ -108,12 +109,12 @@ class SafetyGuard(
 
     // "Swipe up to pay" has no button to check, so the text on the screen has to say it.
     private fun checkSwipe(action: AgentAction.Swipe, screen: ScreenSnapshot, question: String?): Verdict {
-        val matches = screen.nodes.values.mapNotNull { it.label }
-            .filter { swipeWords.find(it).isNotEmpty() }
-            .flatMap(risky::find)
-            .distinct()
+        val told = screen.nodes.values.mapNotNull { it.label }.filter { swipeWords.find(it).isNotEmpty() }
+        val node = action.id?.let(screen.nodes::get)
+        val matches = (told + node?.let { actionLabels(it, it) }.orEmpty()).flatMap(risky::find).distinct()
         if (matches.isEmpty()) return Verdict.Allow
-        return confirm("Swipe ${action.direction.name.lowercase()} in ${screen.appLabel}", matches, question, told = null)
+        val on = node?.readableName()?.let { " on \"${ScreenSerializer.clean(it)}\"" }.orEmpty()
+        return confirm("Swipe ${action.direction.name.lowercase()}$on in ${screen.appLabel}", matches, question, told = null)
     }
 
     private fun checkTyping(action: AgentAction.Type, field: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
@@ -156,13 +157,18 @@ class SafetyGuard(
     // Enter usually sends text that has words in it. A bare number, such as a page to jump to, needs a sign of sending.
     private fun mayEnterSend(text: String, field: UiNode, screen: ScreenSnapshot): Boolean {
         if (isSearch(field)) return false
-        if (text.any(Char::isLetter) || namesOf(field).any { messageWords.find(it).isNotEmpty() }) return true
-        return riskyButtons(screen).isNotEmpty()
+        val forMessages = field.enter == EnterKey.SEND || (namesOf(field) + listOfNotNull(field.text)).any { messageWords.find(it).isNotEmpty() }
+        return forMessages || text.any(Char::isLetter) || riskyButtons(screen).isNotEmpty()
     }
 
-    private fun isSearch(field: UiNode) = namesOf(field).any { searchWords.find(it).isNotEmpty() }
+    private fun isSearch(field: UiNode) = when (field.enter) {
+        EnterKey.SEARCH -> true
+        EnterKey.SEND -> false
+        else -> namesOf(field).any { searchWords.find(it).isNotEmpty() }
+    }
 
-    private fun namesOf(field: UiNode) = listOfNotNull(field.label, field.hint, field.idWords, field.description)
+    // The same names the model sees. The text in the field doesn't count, because a message can have "find" in it.
+    private fun namesOf(field: UiNode) = listOfNotNull(field.hint, field.idWords, field.description) + field.placeholders()
 
     private fun riskyButtons(screen: ScreenSnapshot): List<String> = screen.nodes.values
         .flatMap { node -> node.clickTarget()?.let { actionLabels(node, it) }.orEmpty() }

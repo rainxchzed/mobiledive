@@ -227,18 +227,75 @@ class AgentLoopTest {
 
     @Test
     fun `does not ask the same thing again after a no or silence`() = runTest {
-        for (decision in listOf(Decision.DENIED, Decision.UNCLEAR)) {
+        val send = reply("tap", """{"id":"n1"}""")
+        val again = reply("tap", """{"id":"n1","confirm_question":"Send it to Mom now?"}""")
+        for ((decision, second) in listOf(Decision.DENIED to again, Decision.UNCLEAR to send)) {
             host.confirmations.clear()
             host.decision = decision
             val phone = phone(screen(button("Send")))
-            val send = reply("tap", """{"id":"n1"}""")
-            val again = reply("tap", """{"id":"n1","confirm_question":"Send it to Mom now?"}""")
-            val llm = ScriptedLlm(send, again, reply("done", """{"summary":"ok"}"""))
+            val llm = ScriptedLlm(send, second, reply("done", """{"summary":"ok"}"""))
             loop(phone, llm).run("text mom")
             assertEquals(1, host.confirmations.size)
             assertTrue(phone.performed.isEmpty())
             assertTrue("already asked" in llm.requests.last().user)
         }
+    }
+
+    @Test
+    fun `asks once more in different words after an unclear answer, and never a third time`() = runTest {
+        host.decision = Decision.UNCLEAR
+        host.words = "the latest"
+        val phone = phone(screen(button("Install")))
+        fun tap(question: String) = reply("tap", """{"id":"n1","confirm_question":"$question"}""")
+        val llm = ScriptedLlm(
+            tap("Install the update?"),
+            tap("Should I install version 2 now?"),
+            // Asking another way in between doesn't open it again either.
+            reply("ask_user", """{"question":"Shall I install it?"}"""),
+            tap("May I install it?"),
+            reply("done", """{"summary":"ok"}"""),
+        )
+        loop(phone, llm).run("update it")
+        assertEquals(listOf("Install the update?", "Should I install version 2 now?"), host.confirmations.map { it.question })
+        assertTrue(phone.performed.isEmpty())
+        assertTrue("no clear answer (\"the latest\")" in llm.requests[1].user)
+        assertTrue("Leave it, and say so" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `closes what the last task left open before it looks at the screen`() = runTest {
+        val phone = phone(first).apply { covers = 2 }
+        val llm = ScriptedLlm(reply("done", """{"summary":"ok"}"""))
+        loop(phone, llm).run("open the clock")
+        val back = AgentAction.Press(GlobalKey.BACK)
+        assertEquals(listOf<AgentAction>(back, back), phone.performed)
+        assertTrue(host.steps.isEmpty())
+        assertTrue("(none yet)" in llm.requests.single().user)
+    }
+
+    @Test
+    fun `does not press Back on a blocked screen to clear the way`() = runTest {
+        val phone = phone(screen(button("Balance 1234"), packageName = "com.example.mybank")).apply { covers = 1 }
+        loop(phone, ScriptedLlm(reply("done", """{"summary":"ok"}"""))).run("open the clock")
+        assertTrue(phone.performed.isEmpty())
+    }
+
+    @Test
+    fun `closing everything needs a yes, even when closing one app failed`() = runTest {
+        host.decision = Decision.DENIED
+        val recents = screen(button("Telegram"), button("Close all"))
+        val phone = phone(recents)
+        val llm = ScriptedLlm(reply("swipe", """{"direction":"up"}"""), reply("tap", """{"id":"n2"}"""), reply("done", """{"summary":"ok"}"""))
+        loop(phone, llm).run("remove Telegram from the recent apps")
+        assertEquals(listOf<AgentAction>(AgentAction.Swipe(SwipeDirection.UP)), phone.performed)
+        assertEquals("Tap \"Close all\" in Example", host.confirmations.single().fact)
+    }
+
+    @Test
+    fun `a goodbye ends the task without another action`() = runTest {
+        val phone = phone(first)
+        assertEquals(AgentOutcome.Goodbye, loop(phone, ScriptedLlm(reply("end_conversation"))).run("it is bye to you bye see you later"))
+        assertTrue(phone.performed.isEmpty())
     }
 
     @Test

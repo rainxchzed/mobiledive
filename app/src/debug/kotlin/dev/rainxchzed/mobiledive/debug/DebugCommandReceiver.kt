@@ -50,7 +50,7 @@ class DebugCommandReceiver : BroadcastReceiver(), KoinComponent {
             "type" -> runner.run(on) { AgentAction.Type(it, text) }
             "submit" -> runner.run(on) { AgentAction.Type(it, text, submit = true) }
             "scroll" -> runner.run(on) { AgentAction.Scroll(it, ScrollDirection.valueOf(text.uppercase())) }
-            "swipe" -> runner.run(on) { AgentAction.Swipe(SwipeDirection.valueOf(text.uppercase())) }
+            "swipe" -> runner.run(on) { AgentAction.Swipe(SwipeDirection.valueOf(text.uppercase()), it.ifEmpty { null }) }
             "open_app" -> runner.run(on) { AgentAction.OpenApp(on) }
             else -> runner.run(on) { AgentAction.Press(GlobalKey.valueOf(command.uppercase())) }
         }

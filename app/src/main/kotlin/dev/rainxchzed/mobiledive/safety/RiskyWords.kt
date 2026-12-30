@@ -37,6 +37,7 @@ class RiskyWords(words: List<String>) {
             listOf("subscribe", "подписаться", "подписка", "оформить"),
             listOf("submit"),
             listOf("confirm", "подтвер*"),
+            listOf("close all", "clear all", "закрыть все", "очистить все"),
         )
 
         // These say nothing about what will happen, so any other risky word may explain them.

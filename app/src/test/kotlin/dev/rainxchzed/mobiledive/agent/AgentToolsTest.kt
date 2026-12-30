@@ -25,11 +25,13 @@ class AgentToolsTest {
             parse("scroll", """{"id":"n3","direction":"down"}"""),
         )
         assertEquals(valid(AgentAction.Swipe(SwipeDirection.UP)), parse("swipe", """{"direction":"up"}"""))
+        assertEquals(valid(AgentAction.Swipe(SwipeDirection.UP, "n3")), parse("swipe", """{"direction":"up","id":"n3"}"""))
         assertTrue(parse("swipe", """{"direction":"left"}""") is AgentTools.Parsed.Invalid)
         assertEquals(valid(AgentAction.Press(GlobalKey.NOTIFICATIONS)), parse("notifications"))
         assertEquals(valid(AgentAction.OpenApp("Clock")), parse("open_app", """{"name":"Clock"}"""))
         assertEquals(valid(AgentAction.Wait(800)), parse("wait", """{"ms":800}"""))
         assertEquals(valid(AgentAction.AskUser("Which?")), parse("ask_user", """{"question":"Which?"}"""))
+        assertEquals(valid(AgentAction.EndConversation), parse("end_conversation"))
         assertEquals(valid(AgentAction.Done("Did it.")), parse("done", """{"summary":"Did it."}"""))
     }
 

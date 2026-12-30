@@ -61,6 +61,7 @@ object ScreenSerializer {
         if (node.editable && node.hint != null && node.hint != label) {
             append(" hint=\"").append(clean(node.hint)).append('"')
         }
+        node.enter?.let { append(" enter=").append(it.name.lowercase()) }
         flags(node).forEach { append(' ').append(it) }
     }
 

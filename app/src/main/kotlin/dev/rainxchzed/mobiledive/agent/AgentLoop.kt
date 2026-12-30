@@ -9,11 +9,15 @@ import dev.rainxchzed.mobiledive.safety.Decision
 import dev.rainxchzed.mobiledive.safety.SafetyGuard
 import dev.rainxchzed.mobiledive.safety.Verdict
 import dev.rainxchzed.mobiledive.safety.Way
+import dev.rainxchzed.mobiledive.safety.words
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
+
+// What the owner decided, and their own words if it wasn't a plain yes or no.
+data class Answer(val decision: Decision, val words: String? = null)
 
 interface AgentHost {
     // What the owner said during the task, oldest first.
@@ -33,7 +37,7 @@ interface AgentHost {
     // Hands on means the owner has to do something on the phone before they can answer.
     suspend fun ask(question: String, handsOn: Boolean): String
 
-    suspend fun confirm(confirmation: Confirmation): Decision
+    suspend fun confirm(confirmation: Confirmation): Answer
 
     // True when the token budget of the conversation is used up.
     fun outOfTokens(): Boolean
@@ -62,11 +66,14 @@ class AgentLoop(
     // True after an action that only the owner may do, so the next question is about them doing it.
     private var ownersPart = false
 
-    // What got no yes, with the screen it was on. Asking the same thing again would only wear the owner down.
-    private val turnedDown = mutableSetOf<Pair<String, String>>()
+    private class NoYes(val question: String, val closed: Boolean)
+
+    // What got no yes, by what it was and the screen it was on. An unclear answer leaves room for one more question, in other words.
+    private val turnedDown = mutableMapOf<Pair<String, String>, NoYes>()
 
     suspend fun run(goal: String): AgentOutcome {
         host.onStatus(AgentStatus.ReadingScreen)
+        clearCover()
         var screen = read() ?: return AgentOutcome.ServiceOff
         var misses = 0
         var turns = 0
@@ -99,6 +106,7 @@ class AgentLoop(
                 is AgentTools.Parsed.Valid -> {
                     misses = 0
                     if (parsed.action is AgentAction.Done) return AgentOutcome.Finished(parsed.action.summary)
+                    if (parsed.action is AgentAction.EndConversation) return AgentOutcome.Goodbye
                     screen = step(parsed, screen) ?: return AgentOutcome.ServiceOff
                 }
                 is AgentTools.Parsed.Invalid -> {
@@ -133,6 +141,17 @@ class AgentLoop(
         return next
     }
 
+    // Closes the notification shade, and the recent apps or a dialog from the last task, one Back press at a time.
+    private suspend fun clearCover() {
+        repeat(MAX_COVERS) {
+            if (!phone.isCovered()) return
+            val screen = read() ?: return
+            val back = AgentAction.Press(GlobalKey.BACK)
+            if (guard.check(back, screen, null) != Verdict.Allow) return
+            phone.perform(back, screen)
+        }
+    }
+
     private suspend fun read(): ScreenSnapshot? = phone.readScreen()?.let(guard::visible)
 
     private sealed interface Clearance {
@@ -165,9 +184,15 @@ class AgentLoop(
             return refused("Only the owner may do this part. They were asked to, and answered \"$answer\". Go on from the latest screen")
         }
         val asked = confirmation.fact to screen.text
-        if (asked in turnedDown) return refused("You already asked this and got no yes, so the owner was not asked again")
-        val decision = host.confirm(confirmation)
-        if (decision != Decision.ALLOWED) turnedDown += asked
+        val before = turnedDown[asked]
+        if (before?.closed == true) return refused("You already asked this and got no yes, so the owner was not asked again. Leave it, and say so")
+        if (before != null && words(before.question) == words(confirmation.question)) {
+            return refused("You already asked this in the same words, so the owner was not asked again. Ask once in different words, or stop")
+        }
+        val (decision, answer) = host.confirm(confirmation)
+        if (decision != Decision.ALLOWED) {
+            turnedDown[asked] = NoYes(confirmation.question, closed = before != null || decision == Decision.DENIED)
+        }
         // The owner can use the phone during a countdown, so it must still be the same chat and the same text.
         val latest = if (confirmation.way == Way.COUNTDOWN && decision == Decision.ALLOWED) read() else screen
         val same = latest === screen ||
@@ -175,21 +200,21 @@ class AgentLoop(
         if (confirmation.way == Way.COUNTDOWN) guard.onCountedDown(confirmation)
         return when {
             decision == Decision.DENIED && confirmation.way == Way.COUNTDOWN -> refused("The owner cancelled it, so nothing was done")
-            decision == Decision.DENIED -> refused("The owner said no, so nothing was done")
-            decision == Decision.UNCLEAR -> refused("The owner gave no clear answer, so nothing was done")
+            decision == Decision.DENIED -> refused("The owner said no${answer.quoted()}, so nothing was done")
+            decision == Decision.UNCLEAR -> refused("The owner gave no clear answer${answer.quoted()}, so nothing was done")
             latest == null || !same -> refused("The screen changed during the countdown, so nothing was done")
             else -> Clearance.Granted(latest)
         }
     }
+
+    private fun String?.quoted() = if (this == null) "" else " (\"$this\")"
 
     private fun refused(reason: String) = Clearance.Refused(ActionResult.Failed(reason))
 
     private suspend fun act(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult = when (action) {
         is AgentAction.AskUser -> {
             val handsOn = ownersPart || screen.hidden || screen.nodes.values.any { it.password }
-            val answer = host.ask(action.question, handsOn)
-            turnedDown.clear()
-            ActionResult.Ok("the user answered \"$answer\"")
+            ActionResult.Ok("the user answered \"${host.ask(action.question, handsOn)}\"")
         }
         is AgentAction.Wait -> untilCorrected { phone.perform(action, screen) } ?: ActionResult.Ok("cut short by the owner")
         else -> phone.perform(action, screen, preferGesture)
@@ -228,5 +253,6 @@ class AgentLoop(
 
     private companion object {
         const val MAX_MISSES = 3
+        const val MAX_COVERS = 3
     }
 }

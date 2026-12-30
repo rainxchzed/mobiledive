@@ -2,8 +2,10 @@ package dev.rainxchzed.mobiledive.accessibility
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.EditorInfo
 
 class ScreenReader(private val context: Context, private val connection: AccessibilityConnection) {
 
@@ -13,7 +15,7 @@ class ScreenReader(private val context: Context, private val connection: Accessi
         val rootInfo = window?.root ?: service.rootInActiveWindow?.takeUnless(::isOwnOverlay)
         val packageName = rootInfo?.packageName?.toString().orEmpty()
         val appLabel = appLabel(packageName)
-        val root = rootInfo?.let(NodeReader::read)
+        val root = rootInfo?.let { NodeReader.read(it, openEditor(service)) }
         val screen = ScreenSerializer.serialize(packageName, appLabel, root)
         return ScreenSnapshot(
             packageName = packageName,
@@ -24,6 +26,12 @@ class ScreenReader(private val context: Context, private val connection: Accessi
             text = screen.text,
             nodes = screen.nodes,
         )
+    }
+
+    // Only Android 13 and later tell a service what the Enter key does.
+    private fun openEditor(service: AgentAccessibilityService): EditorInfo? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        return service.inputMethod?.takeIf { it.currentInputStarted }?.currentInputEditorInfo
     }
 
     // Touching the pill can make it the active window, so overlays and the keyboard are never the target.
