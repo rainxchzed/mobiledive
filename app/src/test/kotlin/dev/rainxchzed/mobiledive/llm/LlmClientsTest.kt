@@ -131,6 +131,21 @@ class LlmClientsTest {
     }
 
     @Test
+    fun `only Claude on OpenRouter is asked to keep the instructions, never the screen`() {
+        val claude = sentTo("https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.6")["messages"]!!.jsonArray
+        val system = claude[0].jsonObject["content"]!!.jsonArray.single().jsonObject
+        assertEquals(request.system, system["text"]?.jsonPrimitive?.content)
+        assertEquals("""{"type":"ephemeral"}""", system["cache_control"].toString())
+        assertEquals(request.user, claude[1].jsonObject["content"]?.jsonPrimitive?.content)
+        listOf(
+            sentTo("https://openrouter.ai/api/v1", OpenAiCompatibleClient.DEEPSEEK),
+            sentTo("https://example.com/v1", "anthropic/claude-sonnet-5.6"),
+        ).forEach { body ->
+            assertEquals(request.system, body["messages"]!!.jsonArray[0].jsonObject["content"]?.jsonPrimitive?.content)
+        }
+    }
+
+    @Test
     fun `DeepSeek thinks briefly and runs only on hosts that store nothing`() {
         for (model in listOf(OpenAiCompatibleClient.DEEPSEEK, "${OpenAiCompatibleClient.DEEPSEEK}:nitro")) {
             val body = sentTo("https://openrouter.ai/api/v1", model)

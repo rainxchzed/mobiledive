@@ -26,14 +26,16 @@ class OpenAiCompatibleClient(
     }
 
     internal fun body(request: LlmRequest): JsonObject = buildJsonObject {
+        val onOpenRouter = BaseUrl.isOpenRouter(baseUrl)
+        val isClaude = model.startsWith("anthropic/")
         put("model", model)
         put("tool_choice", "auto")
-        if (BaseUrl.isOpenRouter(baseUrl)) {
+        if (onOpenRouter) {
             // Without a limit, OpenRouter reserves credit for a very long answer and refuses small balances.
             put("max_tokens", MAX_TOKENS)
             val suggested = model.startsWith(DEEPSEEK, ignoreCase = true)
             // Picking the next tap needs little thought, and the default level makes every step slower.
-            if (suggested || model.startsWith("anthropic/")) putJsonObject("reasoning") { put("effort", "low") }
+            if (suggested || isClaude) putJsonObject("reasoning") { put("effort", "low") }
             // Many hosts serve this model, and some store or train on what they get. The order puts two fast ones first.
             if (suggested) {
                 putJsonObject("provider") {
@@ -43,7 +45,7 @@ class OpenAiCompatibleClient(
             }
         }
         putJsonArray("messages") {
-            add(message("system", request.system))
+            add(if (onOpenRouter && isClaude) cachedSystem(request.system) else message("system", request.system))
             add(message("user", request.user))
         }
         putJsonArray("tools") {
@@ -59,6 +61,20 @@ class OpenAiCompatibleClient(
                     },
                 )
             }
+        }
+    }
+
+    // Claude keeps the tools and instructions ready between steps only when asked to.
+    private fun cachedSystem(text: String) = buildJsonObject {
+        put("role", "system")
+        putJsonArray("content") {
+            add(
+                buildJsonObject {
+                    put("type", "text")
+                    put("text", text)
+                    putJsonObject("cache_control") { put("type", "ephemeral") }
+                },
+            )
         }
     }
 
