@@ -5,6 +5,7 @@ import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.agent.AgentAction
 import dev.rainxchzed.mobiledive.agent.GlobalKey
+import dev.rainxchzed.mobiledive.agent.ScrollDirection
 import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.agent.button
 import dev.rainxchzed.mobiledive.agent.guard
@@ -133,6 +134,65 @@ class SafetyGuardTest {
         assertEquals(Verdict.Allow, guard.check(AgentAction.Swipe(SwipeDirection.UP, "n1"), recents, null))
         assertEquals("Swipe up on \"Send money\" in Example?", confirmation(guard.check(AgentAction.Swipe(SwipeDirection.UP, "n2"), recents, null)).question)
         assertTrue(guard.check(up, guard.visible(screen(button("Clock"), packageName = "dev.rainxchzed.mobiledive")), null) is Verdict.Refuse)
+    }
+
+    @Test
+    fun `a confirm button on a payment page is the owner's part`() {
+        fun way(label: String, vararg around: String) =
+            confirmation(tap(row(label), id = "n1").let { guard.check(AgentAction.Tap("n1"), screen(row(label), *around.map(::text).toTypedArray()), "Confirm it?") }).way
+        for (around in listOf("Kartadan 25 000 so'mni yechish", "С баланса спишется 300 рублей", "25 000 сумов", "300 р", "25 000 so\u02BCm", "10 евро", "Payment", "Total: $51.25", "Jami 50 000 so'm", "Итого 1 200 ₽", "USD 20", "12\u00A0€", "Order summary", "Перевод")) {
+            assertEquals(around, Way.OWNER, way("Confirm", around))
+        }
+        listOf("Submit", "Подтвердить", "Subscribe", "Tasdiqlash").forEach { assertEquals(it, Way.OWNER, way(it, "$9.99 per month")) }
+        for (around in listOf("Confirm your email", "Room 20", "So many people", "Рубашка 5", "5 рубашек", "5 рядов", "Сумма 5", "Euro 2024")) {
+            assertEquals(around, Way.ASK, way("Confirm", around))
+        }
+        for (label in listOf("Оплатить 25 000 сум", "Подтвердить 25 000 сум", "Confirm and pay $25.00", "Оплатить заказ на 25 000 сум")) {
+            assertEquals(label, Way.OWNER, way(label))
+        }
+        for (label in listOf("Place your order now", "Subscribe to Premium for $9.99 per month")) {
+            assertEquals(label, Way.OWNER, confirmation(tap(button(label))).way)
+            val compose = UiNode(className = "android.view.View", clickable = true, children = listOf(text(label), UiNode(className = "android.widget.Button")))
+            assertEquals(label, Way.OWNER, confirmation(tap(compose)).way)
+        }
+        // A date or a count is not an amount, so these are only rows to open.
+        listOf("Заказ от 12 мая", "Buy 2 get 1 free").forEach { assertEquals(it, Verdict.Allow, tap(row(it))) }
+        listOf("To'lash", "To\u02BBlash", "To\u2018lash", "Sotib olish", "Buyurtma berish").forEach { assertEquals(it, Way.OWNER, way(it)) }
+        assertEquals(Way.ASK, way("Yuborish"))
+        listOf("O'chirish", "O\u02BBchirib tashlash", "Olib tashlash").forEach { assertEquals(it, Way.ASK, way(it)) }
+        assertEquals(Way.ASK, way("Delete", "Payment"))
+        val amount = guard.check(AgentAction.Type("n1", "20", submit = true), screen(field("Amount"), text("Payment"), button("Confirm")), null)
+        assertEquals(Way.OWNER, confirmation(amount).way)
+        val mail = screen(button("Komi. Please confirm your email address to finish signing up"), text("Your order is on its way, $12"))
+        assertEquals(Way.ASK, confirmation(guard.check(AgentAction.Tap("n1"), mail, null)).way)
+    }
+
+    @Test
+    fun `a scroll is checked like the swipe it can turn into`() {
+        fun scroll(direction: ScrollDirection, vararg nodes: UiNode) = guard.check(AgentAction.Scroll("n1", direction), screen(*nodes), null)
+        val slide = arrayOf(text("Total"), text("Slide to pay"))
+        assertEquals(Way.OWNER, confirmation(scroll(ScrollDirection.DOWN, *slide)).way)
+        assertEquals(Way.OWNER, confirmation(scroll(ScrollDirection.UP, *slide)).way)
+        assertEquals(Verdict.Allow, scroll(ScrollDirection.DOWN, text("Inbox"), button("Pay")))
+        assertEquals(Verdict.Allow, scroll(ScrollDirection.DOWN, text("Inbox"), text("Swipe left to delete")))
+        assertEquals(Verdict.Allow, scroll(ScrollDirection.DOWN, text("Mom"), text("Can you send me the slides?")))
+        // The phone never moves a finger sideways for these.
+        assertEquals(Verdict.Allow, scroll(ScrollDirection.LEFT, text("Inbox"), text("Swipe left to delete")))
+    }
+
+    @Test
+    fun `only the address of a web page counts as a search`() {
+        fun enter(hint: String?, id: String? = null) = guard.check(
+            AgentAction.Type("n1", "Main Street 5", submit = true),
+            screen(UiNode(className = "android.widget.EditText", hint = hint, viewId = id, editable = true)),
+            null,
+        )
+        for (hint in listOf("Delivery address", "Email address", "Address", "Адрес доставки")) assertTrue(hint, enter(hint) is Verdict.Confirm)
+        for (hint in listOf("Search or enter web address", "Search Google or type URL", "Search or enter address", "Введите запрос или адрес")) {
+            assertEquals(hint, Verdict.Allow, enter(hint))
+        }
+        assertEquals(Verdict.Allow, enter(null, "com.android.chrome:id/url_bar"))
+        assertEquals(Verdict.Allow, enter(null, "a:id/address_bar"))
     }
 
     @Test

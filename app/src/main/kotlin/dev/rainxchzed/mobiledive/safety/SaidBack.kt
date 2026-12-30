@@ -32,6 +32,34 @@ class SaidBack(private val ownerWords: () -> OwnerWords) {
         .filter { it.editable && !it.password && !it.text.isNullOrBlank() && !isSearch(it) }
         .singleOrNull()?.text
 
+    // The text in the fields, the top of the page and most of the list have to be the same as when the owner was asked.
+    fun isSamePlace(asked: ScreenSnapshot, now: ScreenSnapshot, question: String): Boolean {
+        val list = listLabels(asked)
+        return typed(asked) == typed(now) && isSameTop(asked, now, words(question)) &&
+            list.count(listLabels(now)::contains) * 2 >= list.size
+    }
+
+    // One line may differ, such as "online", when the question named who or what the page is about and that still stands there.
+    private fun isSameTop(asked: ScreenSnapshot, now: ScreenSnapshot, question: List<String>): Boolean {
+        // Telegram has the name and the status in one label, and each of them once more.
+        val before = headerLabels(asked).flatMap(String::lines).toSet()
+        val after = headerLabels(now).flatMap(String::lines).toSet()
+        if (before == after) return true
+        val named = header(asked).filterNot { it.clickable }.flatMap { it.label?.lines().orEmpty() }.filter { isNamed(it, question) }
+        return named.isNotEmpty() && after.containsAll(named) && (before - after).size <= 1 && (after - before).size <= 1
+    }
+
+    // Questions often have only the first name, and Russian changes its ending.
+    private fun isNamed(label: String, question: List<String>): Boolean {
+        val name = words(label).firstOrNull { it.length >= MIN_NAME } ?: return false
+        return question.any { it.dropLast(1) == name.dropLast(1) || it.startsWith(name.take(maxOf(MIN_NAME, name.length - 1))) }
+    }
+
+    private fun typed(screen: ScreenSnapshot) = visibleNodes(screen).filter { it.editable && !it.password }.map { it.text.orEmpty() }
+
+    private fun listLabels(screen: ScreenSnapshot): Set<String> =
+        visibleNodes(screen).filter { !it.editable && isInList(it) }.mapNotNullTo(mutableSetOf()) { it.label }
+
     // A question such as: Move "Milk list" to trash?
     private fun asksAbout(label: String, name: List<String>): Boolean {
         val words = words(label)
@@ -39,10 +67,12 @@ class SaidBack(private val ownerWords: () -> OwnerWords) {
     }
 
     // Who a chat is with stands at the top. Names inside the chat itself can belong to anyone.
-    private fun headerLabels(screen: ScreenSnapshot): List<String> {
+    private fun headerLabels(screen: ScreenSnapshot): List<String> = header(screen).mapNotNull { it.label }
+
+    private fun header(screen: ScreenSnapshot): List<UiNode> {
         val bounds = screen.root?.bounds ?: return emptyList()
         val end = bounds.top + bounds.height / HEADER_SHARE
-        return visibleNodes(screen).filter { !it.editable && it.bounds.bottom <= end && !isInList(it) }.mapNotNull { it.label }
+        return visibleNodes(screen).filter { !it.editable && it.bounds.bottom <= end && !isInList(it) }
     }
 
     private fun visibleNodes(screen: ScreenSnapshot): List<UiNode> =
@@ -55,6 +85,7 @@ class SaidBack(private val ownerWords: () -> OwnerWords) {
 
     private companion object {
         const val HEADER_SHARE = 4
+        const val MIN_NAME = 3
         val undoable = Regex(
             """\b(moved?|moves|moving|go|goes|sent)\b.{0,60}\bto (the |your )?(recycle |recycling )?(bin|trash)\b""" +
                 """|\bcan (be )?(restored?|undone|undo|recovered)\b|\brecently deleted\b""",

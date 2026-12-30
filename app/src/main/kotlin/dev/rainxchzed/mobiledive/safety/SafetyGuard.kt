@@ -6,6 +6,8 @@ import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.agent.AgentAction
 import dev.rainxchzed.mobiledive.agent.GlobalKey
+import dev.rainxchzed.mobiledive.agent.ScrollDirection
+import dev.rainxchzed.mobiledive.agent.SwipeDirection
 import dev.rainxchzed.mobiledive.agent.targetId
 
 data class SafetyRules(
@@ -81,6 +83,15 @@ class SafetyGuard(
     fun check(action: AgentAction, screen: ScreenSnapshot, question: String?): Verdict {
         if (screen.hidden) return if (leaves(action)) Verdict.Allow else Verdict.Refuse("You can't act on this screen")
         if (action is AgentAction.Swipe) return checkSwipe(action, screen, question)
+        // Up and down can end in a real swipe when the list has no scroll action.
+        if (action is AgentAction.Scroll && action.id in screen.nodes) {
+            val finger = when (action.direction) {
+                ScrollDirection.DOWN -> SwipeDirection.UP
+                ScrollDirection.UP -> SwipeDirection.DOWN
+                ScrollDirection.LEFT, ScrollDirection.RIGHT -> return Verdict.Allow
+            }
+            return checkSwipe(AgentAction.Swipe(finger), screen, question)
+        }
         val node = action.targetId?.let(screen.nodes::get) ?: return Verdict.Allow
         return when (action) {
             is AgentAction.Tap, is AgentAction.LongPress -> checkTap(action, node, screen, question)
@@ -100,21 +111,26 @@ class SafetyGuard(
         if (screen.packageName in phone.settingsPackages && leadsToProtectedPage(target)) {
             return Verdict.Refuse("Only the owner may change accessibility, security and ${phone.ownLabel} settings")
         }
-        val matches = actionLabels(node, target).flatMap(risky::find).distinct()
+        val labels = actionLabels(node, target)
+        val matches = labels.flatMap(risky::find).distinct()
         if (matches.isEmpty()) return Verdict.Allow
+        // A mail that only mentions "confirm" is not a button that pays.
+        val onButton = labels.filter { wordCount(it) <= MAX_BUTTON_WORDS }.flatMap(risky::find)
+        val pays = matches.any(RiskyWords::isPaying) || onButton.any { pays(it, screen) }
         val name = ScreenSerializer.clean(node.readableName() ?: target.readableName().orEmpty())
-        val told = if (action is AgentAction.Tap) asTold(matches, screen, actionLabels(node, target)) { saidBack.typedMessage(screen, ::isSearch) } else null
-        return confirm("Tap \"$name\" in ${screen.appLabel}", matches, question, told)
+        val told = if (action is AgentAction.Tap) asTold(matches, screen, labels) { saidBack.typedMessage(screen, ::isSearch) } else null
+        return confirm("Tap \"$name\" in ${screen.appLabel}", matches, pays, question, told)
     }
 
     // "Swipe up to pay" has no button to check, so the text on the screen has to say it.
     private fun checkSwipe(action: AgentAction.Swipe, screen: ScreenSnapshot, question: String?): Verdict {
-        val told = screen.nodes.values.mapNotNull { it.label }.filter { swipeWords.find(it).isNotEmpty() }
+        val told = screen.nodes.values.mapNotNull { it.label }.filter { swipeWords.find(it).isNotEmpty() && sideways.find(it).isEmpty() }
         val node = action.id?.let(screen.nodes::get)
         val matches = (told + node?.let { actionLabels(it, it) }.orEmpty()).flatMap(risky::find).distinct()
         if (matches.isEmpty()) return Verdict.Allow
         val on = node?.readableName()?.let { " on \"${ScreenSerializer.clean(it)}\"" }.orEmpty()
-        return confirm("Swipe ${action.direction.name.lowercase()}$on in ${screen.appLabel}", matches, question, told = null)
+        val pays = matches.any { pays(it, screen) }
+        return confirm("Swipe ${action.direction.name.lowercase()}$on in ${screen.appLabel}", matches, pays, question, told = null)
     }
 
     private fun checkTyping(action: AgentAction.Type, field: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
@@ -122,20 +138,31 @@ class SafetyGuard(
         if (!action.submit || !mayEnterSend(action.text, field, screen)) return Verdict.Allow
         val fact = "Type \"${ScreenSerializer.clean(action.text)}\" and press Enter in ${screen.appLabel}"
         // An amount next to a pay button is a payment.
-        val pays = if (action.text.any(Char::isLetter)) emptyList() else riskyButtons(screen).filter(RiskyWords::isPaying)
-        if (pays.isNotEmpty()) return confirm(fact, pays, question, told = null)
-        return confirm(fact, listOf("send"), question, asTold(listOf("send"), screen, emptyList()) { action.text })
+        val pays = action.text.none(Char::isLetter) && riskyButtons(screen).any { pays(it, screen) }
+        val told = if (pays) null else asTold(listOf("send"), screen, emptyList()) { action.text }
+        return confirm(fact, listOf("send"), pays, question, told)
     }
 
     // The model's own words are used only when they say what the label says.
-    private fun confirm(fact: String, matches: List<String>, question: String?, told: String?): Verdict {
-        if (matches.any(RiskyWords::isPaying)) {
+    private fun confirm(fact: String, matches: List<String>, pays: Boolean, question: String?, told: String?): Verdict {
+        if (pays) {
             return Verdict.Confirm(Confirmation("Payments are your part. $fact yourself if you want to, then say done.", fact, Way.OWNER))
         }
         if (told != null && told !in countedDown) return Verdict.Confirm(Confirmation(told, fact, Way.COUNTDOWN))
         val honest = question?.takeIf { it.length <= MAX_QUESTION && RiskyWords.explains(risky.find(it), matches) }
         return Verdict.Confirm(Confirmation(honest ?: "$fact?", fact))
     }
+
+    // "Confirm" pays when the page around it is about money.
+    private fun pays(word: String, screen: ScreenSnapshot): Boolean =
+        RiskyWords.isPaying(word) || RiskyWords.mayPay(word) && labels(screen).any(RiskyWords::speaksOfMoney)
+
+    private fun labels(screen: ScreenSnapshot): Sequence<String> =
+        screen.root?.descendants().orEmpty().filter { it.visible }.mapNotNull { it.label }
+
+    // A yes was given for the chat, the page and the text that were there when the owner was asked.
+    fun isStillThere(asked: ScreenSnapshot, now: ScreenSnapshot, question: String): Boolean =
+        !now.hidden && now.packageName == asked.packageName && now.windowId == asked.windowId && saidBack.isSamePlace(asked, now, question)
 
     // Says back what will happen when the owner asked for exactly this, and is null when they didn't.
     private fun asTold(matches: List<String>, screen: ScreenSnapshot, labels: List<String>, message: () -> String?): String? = when {
@@ -147,12 +174,18 @@ class SafetyGuard(
     private fun actionLabels(node: UiNode, target: UiNode): List<String> {
         val inside = target.descendants().filter { it.visible }.toList()
         val labels = inside.mapNotNull { it.label }
-        val short = if (labels.size <= MAX_LABELS) labels.filter { it.split(' ').size <= MAX_WORDS } else emptyList()
+        // Compose builds a button as a box without a name, around the text and an empty button.
+        val isButton = target.children.any { it.className == "android.widget.Button" && it.label == null }
+        val longest = if (isButton) MAX_BUTTON_WORDS else MAX_WORDS
+        val short = if (labels.size <= MAX_LABELS) labels.filter { wordCount(it) <= longest } else emptyList()
         val own = listOfNotNull(node.label, target.label)
         // An icon button without a description often still says what it does in its id.
         val ids = if (own.isEmpty() && labels.isEmpty()) (inside + target).mapNotNull { it.idWords?.replace(camelCase, " ") } else emptyList()
         return own + short + ids
     }
+
+    // An amount such as 25 000 doesn't make a label long.
+    private fun wordCount(label: String) = RiskyWords.withoutAmounts(label).split(' ').count { it.any(Char::isLetterOrDigit) }
 
     // Enter usually sends text that has words in it. A bare number, such as a page to jump to, needs a sign of sending.
     private fun mayEnterSend(text: String, field: UiNode, screen: ScreenSnapshot): Boolean {
@@ -192,11 +225,19 @@ class SafetyGuard(
     private companion object {
         const val MAX_LABELS = 4
         const val MAX_WORDS = 3
+        const val MAX_BUTTON_WORDS = 7
         const val MAX_QUESTION = 140
         val plainSend = setOf("send", "message", "sms", "mms", "text", "now", "btn", "button", "icon", "image", "view", "chat")
         val camelCase = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
         val messageWords = RiskyWords(listOf("message*", "chat*", "comment*", "reply", "сообщени*", "коммент*", "ответ*"))
-        val swipeWords = RiskyWords(listOf("swipe*", "slide*", "проведи*", "смахни*", "сдвин*"))
-        val searchWords = RiskyWords(listOf("search*", "find", "url*", "address", "omnibox", "поиск*", "искать", "найти", "адрес"))
+        val swipeWords = RiskyWords(listOf("swipe*", "slide", "проведи*", "смахни*", "сдвин*"))
+        val sideways = RiskyWords(listOf("left", "right", "влево", "вправо"))
+        // Only the address of a web page. An email or a delivery address is part of a form, and Enter can send it.
+        val searchWords = RiskyWords(
+            listOf(
+                "search*", "find", "url*", "address bar", "web address", "site address", "website address", "omnibox", "location bar",
+                "поиск*", "искать", "найти", "адресная строка", "адрес сайта", "запрос или адрес",
+            ),
+        )
     }
 }

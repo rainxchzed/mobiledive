@@ -195,16 +195,21 @@ class AgentLoop(
         if (decision != Decision.ALLOWED) {
             turnedDown[asked] = NoYes(confirmation.question, closed = before != null || decision == Decision.DENIED)
         }
-        // The owner can use the phone during a countdown, so it must still be the same chat and the same text.
+        // The owner can use the phone meanwhile, so it must still be the same chat and the same text.
         val latest = if (decision == Decision.ALLOWED) read() else screen
-        val same = latest === screen || confirmation.way != Way.COUNTDOWN ||
-            latest != null && (guard.check(call.action, latest, call.question) as? Verdict.Confirm)?.confirmation == confirmation
+        val same = latest === screen || latest != null && when (confirmation.way) {
+            Way.COUNTDOWN -> (guard.check(call.action, latest, call.question) as? Verdict.Confirm)?.confirmation == confirmation
+            // The page can also turn into a payment meanwhile, with the same title and the same button.
+            else -> guard.isStillThere(screen, latest, confirmation.question) &&
+                (guard.check(call.action, screen.copy(root = latest.root), call.question) as? Verdict.Confirm)?.confirmation?.way != Way.OWNER
+        }
         if (confirmation.way == Way.COUNTDOWN) guard.onCountedDown(confirmation)
         return when {
             decision == Decision.DENIED && confirmation.way == Way.COUNTDOWN -> refused("The owner cancelled it, so nothing was done")
             decision == Decision.DENIED -> refused("The owner said no${answer.quoted()}, so nothing was done")
             decision == Decision.UNCLEAR -> refused("The owner gave no clear answer${answer.quoted()}, so nothing was done")
-            latest == null || !same -> refused("The screen changed during the countdown, so nothing was done")
+            latest == null || !same && confirmation.way == Way.COUNTDOWN -> refused("The screen changed during the countdown, so nothing was done")
+            !same -> refused("The page or the text changed before the owner said yes, so nothing was done. Look again, and ask again if it still fits")
             confirmation.way == Way.COUNTDOWN -> Clearance.Granted(latest)
             // What changed while the owner was answering is not the effect of the action.
             else -> Clearance.Granted(screen.copy(text = latest.text))

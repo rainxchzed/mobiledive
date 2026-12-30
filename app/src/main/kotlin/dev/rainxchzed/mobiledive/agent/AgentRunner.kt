@@ -45,6 +45,8 @@ data class RunState(
     val paused: Boolean = false,
     val status: AgentStatus = AgentStatus.Idle,
     val steps: List<String> = emptyList(),
+    // True as soon as an action or a question began. Its step is written down only when it is over.
+    val touched: Boolean = false,
     val usage: TokenUsage = TokenUsage(),
     val spent: Spent = Spent(),
     val prompt: UserPrompt? = null,
@@ -100,8 +102,7 @@ class AgentRunner(
     @Synchronized
     fun extend(more: Said) {
         val run = _state.value
-        val untouched = run.running && run.prompt == null && run.steps.isEmpty() &&
-            (run.status == AgentStatus.Thinking || run.status == AgentStatus.ReadingScreen)
+        val untouched = run.running && run.prompt == null && run.steps.isEmpty() && !run.touched
         if (!untouched) return correct(more)
         job?.cancel()
         begin(Said("${run.goal} ${more.text.trim()}", said.value.all { it.sure } && more.sure), saidBefore)
@@ -224,7 +225,9 @@ class AgentRunner(
             updateRun(id) { it.copy(spent = it.spent.copy(budget = tokens * (1L + extensions))) }
         }
 
-        override fun onStatus(status: AgentStatus) = updateRun(id) { it.copy(status = status) }
+        override fun onStatus(status: AgentStatus) = updateRun(id) {
+            it.copy(status = status, touched = it.touched || status != AgentStatus.Thinking && status != AgentStatus.ReadingScreen)
+        }
 
         override fun onUsage(usage: TokenUsage) = updateRun(id) {
             it.copy(usage = it.usage + usage, spent = it.spent.copy(tokens = it.spent.tokens + usage.total))

@@ -276,7 +276,7 @@ class AgentLoopTest {
 
     @Test
     fun `a change while the owner answers is not taken for the effect of the tap`() = runTest {
-        val phone = phone(chat("Mom", "Hi"), chat("Mom", "Hi", message = "Are you there?"))
+        val phone = phone(chat("Mom", "Hi"), chat("Mom", "Hi", message = "Are you there?", older = listOf("See you soon")))
         val tap = reply("tap", """{"id":"${chat("Mom", "Hi").idOf("Send")}","confirm_question":"Send it to Mom?"}""")
         loop(phone, ScriptedLlm(tap, reply("done", """{"summary":"ok"}"""))).run("x")
 
@@ -349,6 +349,51 @@ class AgentLoopTest {
             assertTrue(phone.performed.isEmpty())
             assertTrue("The screen changed during the countdown" in llm.requests.last().user)
         }
+    }
+
+    @Test
+    fun `a yes counts only for the chat, the text and the page it was given for`() = runTest {
+        val old = listOf("Hello", "How are you?")
+        val asked = chat("Mom", "Hi", status = "online", older = old)
+        suspend fun performedAfter(
+            later: ScreenSnapshot,
+            question: String = "Send it to Mom?",
+            before: ScreenSnapshot = asked,
+            button: String = "Send",
+        ): Int {
+            val phone = phone(before, later)
+            val tap = reply("tap", """{"id":"${before.idOf(button)}","confirm_question":"$question"}""")
+            val llm = ScriptedLlm(tap, reply("done", """{"summary":"ok"}"""))
+            loop(phone, llm).run("x")
+            assertEquals(phone.performed.isEmpty(), "before the owner said yes" in llm.requests.last().user)
+            return phone.performed.size
+        }
+        assertEquals(1, performedAfter(asked))
+        assertEquals(1, performedAfter(chat("Mom", "Hi", status = "typing", older = old)))
+        assertEquals(1, performedAfter(chat("Mom", "Hi", status = "online", older = old + "See you soon", message = "Are you there?")))
+
+        // The first name is enough, and Russian changes its ending.
+        val aziza = chat("Aziza Karimova", "Hi", status = "online")
+        assertEquals(1, performedAfter(chat("Aziza Karimova", "Hi", status = "typing"), "Send it to Aziza?", aziza))
+        assertEquals(0, performedAfter(chat("Aziza Umarova", "Hi", status = "online"), "Send it to Aziza?", aziza))
+        val mama = chat("Мама", "Hi", status = "в сети")
+        assertEquals(1, performedAfter(chat("Мама", "Hi", status = "печатает"), "Отправить это маме?", mama))
+        val olya = chat("Оля", "Hi", status = "в сети")
+        assertEquals(1, performedAfter(chat("Оля", "Hi", status = "печатает"), "Отправить это Оле?", olya))
+        assertEquals(0, performedAfter(chat("Олег", "Hi", status = "в сети"), "Отправить это Оле?", olya))
+        assertEquals(0, performedAfter(chat("Папа", "Hi", status = "в сети"), "Отправить это маме?", mama))
+
+        assertEquals(0, performedAfter(chat("Dad", "Hi", status = "online", older = old)))
+        assertEquals(0, performedAfter(chat("Mom", "Hi there", status = "online", older = old)))
+        assertEquals(0, performedAfter(chat("Mom", null, status = "online", older = old)))
+        assertEquals(0, performedAfter(chat("Mom", "Hi", status = "online", message = "Other", older = listOf("messages", "here"))))
+        assertEquals(0, performedAfter(screen(button("Send"))))
+        val total = UiNode(className = "android.widget.TextView", text = "Total $20")
+        assertEquals(1, performedAfter(screen(button("Confirm")), "Confirm it?", screen(button("Confirm")), "Confirm"))
+        assertEquals(0, performedAfter(screen(button("Confirm"), total), "Confirm it?", screen(button("Confirm")), "Confirm"))
+        // Without the name in the question, nothing at the top may change.
+        assertEquals(0, performedAfter(chat("Mom", "Hi", status = "typing", older = old), question = "Send it?"))
+        assertEquals(0, performedAfter(screen(button("Balance 1234"), packageName = "com.example.mybank")))
     }
 
     @Test

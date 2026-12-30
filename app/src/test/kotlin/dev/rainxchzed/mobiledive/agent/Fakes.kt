@@ -38,17 +38,33 @@ val phoneFacts =
 fun guard(rules: SafetyRules = SafetyRules(), said: List<Said> = emptyList(), before: List<Said> = emptyList()) =
     SafetyGuard(rules, phoneFacts) { OwnerWords(said, before) }
 
-// A chat with the name at the top, one message in a list, a text field and a send button.
-fun chat(name: String, typed: String?, message: String = "See you soon", send: String = "Send"): ScreenSnapshot {
+// A chat with the name at the top, its messages in a list, a text field and a send button. The status is built as in Telegram.
+fun chat(
+    name: String,
+    typed: String?,
+    message: String = "See you soon",
+    send: String = "Send",
+    status: String? = null,
+    older: List<String> = emptyList(),
+): ScreenSnapshot {
     val root = UiNode(
         className = "android.view.ViewGroup",
         bounds = Bounds(0, 0, 1080, 2000),
-        children = listOf(
+        children = listOfNotNull(
             UiNode(className = "android.widget.TextView", text = name, bounds = Bounds(0, 100, 1080, 200)),
+            status?.let {
+                UiNode(
+                    className = "android.widget.FrameLayout",
+                    description = "$name\n$it",
+                    clickable = true,
+                    bounds = Bounds(0, 200, 1080, 250),
+                    children = listOf(UiNode(className = "android.widget.TextView", text = it, bounds = Bounds(0, 200, 1080, 250))),
+                )
+            },
             UiNode(
                 className = "androidx.recyclerview.widget.RecyclerView",
                 bounds = Bounds(0, 200, 1080, 1800),
-                children = listOf(UiNode(className = "android.widget.TextView", text = message, bounds = Bounds(0, 200, 1080, 300))),
+                children = (older + message).map { UiNode(className = "android.widget.TextView", text = it, bounds = Bounds(0, 200, 1080, 300)) },
             ),
             UiNode(className = "android.widget.EditText", text = typed, hint = "Message", editable = true, bounds = Bounds(0, 1800, 900, 1900)),
             UiNode(className = "android.widget.Button", text = send, clickable = true, bounds = Bounds(900, 1800, 1080, 1900)),
@@ -70,8 +86,13 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
     val gestures = mutableListOf<Boolean>()
     var result: ActionResult = ActionResult.Ok()
 
-    override suspend fun readScreen(): ScreenSnapshot =
-        if (screens.size > 1) screens.removeAt(0) else screens.single()
+    // Holds up the first look at the screen after an action.
+    var nextScreenAfter: CompletableDeferred<Unit>? = null
+
+    override suspend fun readScreen(): ScreenSnapshot {
+        if (performed.isNotEmpty()) nextScreenAfter?.await()
+        return if (screens.size > 1) screens.removeAt(0) else screens.single()
+    }
 
     var blockedUntil: CompletableDeferred<Unit>? = null
     var apps = listOf(InstalledApp("com.example.mybank", "My Bank"), InstalledApp("com.example.clock", "Clock"))

@@ -427,6 +427,22 @@ class ConversationTest {
     }
 
     @Test
+    fun `more words after an action began correct the task and never repeat the action`() {
+        val clock = reply("open_app", """{"name":"Clock"}""")
+        conversation(llm = ScriptedLlm(clock, done)) {
+            val opening = CompletableDeferred<Unit>()
+            phone.nextScreenAfter = opening
+            say("open the clock")
+            assertEquals(1, phone.performed.size)
+            say("and tell me the time")
+            opening.complete(Unit)
+            pass(1_000)
+            assertEquals(listOf<AgentAction>(AgentAction.OpenApp("Clock")), phone.performed)
+            assertTrue("- and tell me the time" in llm.requests.last().user)
+        }
+    }
+
+    @Test
     fun `asks at the step limit and goes on after a yes`() =
         conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), reply("back"), done), maxSteps = 2) {
             say("go back twice")

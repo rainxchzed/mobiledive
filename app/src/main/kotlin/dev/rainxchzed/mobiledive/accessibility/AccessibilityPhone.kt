@@ -185,8 +185,14 @@ class AccessibilityPhone(
         direction: ScrollDirection,
     ): ActionResult {
         val info = (target.handle as? AccessibilityNodeInfo)?.takeIf { it.refresh() } ?: return gone
-        val action = scrollActions(direction).firstOrNull { it in info.actionList }
+        val action = scrollActions(direction, info.isSideways()).firstOrNull { it in info.actionList }
         if (action != null && info.performAction(action.id)) return ActionResult.Ok()
+        // A finger moving sideways can delete a mail or start a call.
+        if (direction == ScrollDirection.LEFT || direction == ScrollDirection.RIGHT) {
+            return ActionResult.Failed("This can't be scrolled sideways, or not any further, so nothing was done")
+        }
+        // On a small button, a swipe that stays inside it is a press.
+        if (!target.scrollable) return ActionResult.Failed("Nothing here can be scrolled, so nothing was done")
         return if (gestures.swipe(service, target.bounds, direction)) {
             ActionResult.Ok()
         } else {
@@ -217,13 +223,25 @@ class AccessibilityPhone(
             ?: screen.root?.descendants()?.firstOrNull { it.scrollable && it.visible }
             ?: node
 
-    // Forward and backward carry no axis, so sideways scrolls without a real action use a swipe.
-    private fun scrollActions(direction: ScrollDirection): List<AccessibilityAction> = when (direction) {
+    // Forward and backward carry no axis, so sideways they count only in something that is known to move sideways.
+    private fun scrollActions(direction: ScrollDirection, sideways: Boolean): List<AccessibilityAction> = when (direction) {
         ScrollDirection.DOWN -> listOf(AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityAction.ACTION_SCROLL_FORWARD)
         ScrollDirection.UP -> listOf(AccessibilityAction.ACTION_SCROLL_UP, AccessibilityAction.ACTION_SCROLL_BACKWARD)
-        ScrollDirection.LEFT -> listOf(AccessibilityAction.ACTION_SCROLL_LEFT)
-        ScrollDirection.RIGHT -> listOf(AccessibilityAction.ACTION_SCROLL_RIGHT)
+        ScrollDirection.LEFT -> listOfNotNull(
+            AccessibilityAction.ACTION_SCROLL_LEFT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) AccessibilityAction.ACTION_PAGE_LEFT else null,
+            AccessibilityAction.ACTION_SCROLL_BACKWARD.takeIf { sideways },
+        )
+        ScrollDirection.RIGHT -> listOfNotNull(
+            AccessibilityAction.ACTION_SCROLL_RIGHT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) AccessibilityAction.ACTION_PAGE_RIGHT else null,
+            AccessibilityAction.ACTION_SCROLL_FORWARD.takeIf { sideways },
+        )
     }
+
+    private fun AccessibilityNodeInfo.isSideways(): Boolean =
+        collectionInfo?.let { it.columnCount > maxOf(1, it.rowCount) }
+            ?: listOf("ViewPager", "HorizontalScrollView").any { className?.contains(it) == true }
 
     private fun press(service: AccessibilityService, key: GlobalKey): ActionResult {
         val action = when (key) {
