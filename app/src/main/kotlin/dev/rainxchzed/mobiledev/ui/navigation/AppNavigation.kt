@@ -1,14 +1,23 @@
 package dev.rainxchzed.mobiledev.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.rainxchzed.mobiledev.data.SettingsRepository
 import dev.rainxchzed.mobiledev.ui.debug.DebugRoot
 import dev.rainxchzed.mobiledev.ui.home.HomeRoot
 import dev.rainxchzed.mobiledev.ui.settings.BlockedAppsRoot
 import dev.rainxchzed.mobiledev.ui.settings.SettingsRoot
+import dev.rainxchzed.mobiledev.ui.setup.SetupRoot
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
+import org.koin.compose.koinInject
+
+@Serializable
+data object SetupRoute
 
 @Serializable
 data object HomeRoute
@@ -23,9 +32,14 @@ data object BlockedAppsRoute
 data object DebugRoute
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(settings: SettingsRepository = koinInject()) {
+    val setupDone by produceState<Boolean?>(null) { value = settings.setupDone.first() }
+    val start: Any = if (setupDone ?: return) HomeRoute else SetupRoute
     val controller = rememberNavController()
-    NavHost(navController = controller, startDestination = HomeRoute) {
+    NavHost(navController = controller, startDestination = start) {
+        composable<SetupRoute> {
+            SetupRoot(onDone = { controller.navigate(HomeRoute) { popUpTo<SetupRoute> { inclusive = true } } })
+        }
         composable<HomeRoute> { HomeRoot(onOpenSettings = { controller.navigate(SettingsRoute) }) }
         composable<SettingsRoute> {
             SettingsRoot(

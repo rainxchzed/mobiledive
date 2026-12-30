@@ -10,6 +10,24 @@
     <string name="stop">Stop</string>
     <string name="send_answer">Send answer</string>
 
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="setup_next">Continue</string>
+    <string name="setup_skip">Skip for now</string>
+    <string name="setup_finish">Start using Mobiledive</string>
+    <string name="setup_done_mark">Done</string>
+    <string name="setup_provider_title">Pick who does the thinking</string>
+    <string name="setup_provider_text">Mobiledive needs an AI provider and your own API key. While a task runs, the text on your screen goes only to the provider you pick here. The key stays on this phone, encrypted.</string>
+    <string name="setup_provider_test">Test the connection to continue. It costs a fraction of a cent.</string>
+    <string name="setup_service_title">Let it see and tap</string>
+    <string name="setup_service_text">The accessibility service reads the screen and taps for you. It does this only while a task you started is running.</string>
+    <string name="setup_service_steps">Open accessibility settings, find Mobiledive under installed or downloaded apps, and turn it on.</string>
+    <string name="setup_service_open">Open accessibility settings</string>
+    <string name="setup_restricted_title">If Android says the setting is restricted</string>
+    <string name="setup_restricted_text">Android 13 and newer block accessibility for apps installed outside Google Play until you allow it:\n\n1. Try to turn Mobiledive on once, and close the message.\n2. Open app info below, tap the menu in the top corner, and pick Allow restricted settings.\n3. Come back and turn Mobiledive on.\n\nOn some phones the option is on the page itself. If you can\'t find it, do step 1 first.</string>
+    <string name="setup_restricted_open">Open app info</string>
+    <string name="setup_microphone_title">Talk to it</string>
+    <string name="setup_microphone_text">Hold the round button to talk and let go to send. Your phone\'s speech recognition turns your voice into text, and may use the internet for that. You can also type every task.</string>
+    <string name="setup_microphone_allow">Allow microphone</string>
     <string name="home_goal_label">What should your phone do?</string>
     <string name="home_goal_hint">Turn on dark mode</string>
     <string name="home_service_off">The accessibility service is off, so Mobiledive can\'t see or tap anything.</string>

@@ -2,6 +2,7 @@ package dev.rainxchzed.mobiledev.data
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -52,6 +53,10 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             unblocked = it[UNBLOCKED_APPS].orEmpty(),
         )
     }.distinctUntilChanged()
+
+    val setupDone: Flow<Boolean> = store.data.map { it[SETUP_DONE] ?: false }.distinctUntilChanged()
+
+    suspend fun finishSetup() = put(SETUP_DONE, true)
 
     suspend fun setProvider(provider: Provider) = put(PROVIDER, provider.name)
 
@@ -129,6 +134,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
         val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
         val VOICE_NAME = stringPreferencesKey("voice_name")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
+        val SETUP_DONE = booleanPreferencesKey("setup_done")
         val RISKY_WORDS = stringPreferencesKey("risky_words")
         val BLOCKED_APPS = stringSetPreferencesKey("blocked_apps")
         val UNBLOCKED_APPS = stringSetPreferencesKey("unblocked_apps")

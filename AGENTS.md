@@ -1,0 +1,58 @@
+# Notes for coding agents
+
+Mobiledive is an Android app that runs phone tasks for its owner. An LLM reads the screen through an accessibility service and calls one tool per step. The README covers what it does for users.
+
+## Commands
+
+```
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleRelease
+```
+
+## Layout
+
+One module, `:app`, split into packages under `dev.rainxchzed.mobiledev`:
+
+| Package | Holds |
+| --- | --- |
+| `accessibility` | The service, reading and serializing screens, performing actions |
+| `agent` | The loop, the tools, the prompt, and `AgentRunner`, which owns the running task |
+| `llm` | The Anthropic and OpenAI-compatible clients |
+| `voice` | Speech recognition, hold-to-talk, spoken replies, timing |
+| `safety` | Risky words, yes and no, blocked apps, `SafetyGuard` |
+| `data` | Settings, the key vault, installed apps, the debug log |
+| `ui` | Compose screens, the bubble, navigation |
+
+Koin modules are in `di/AppModule.kt`. Screens follow MVI: one state, one `onAction`, a `Root` composable that owns the view model and a `Screen` composable without one.
+
+## Rules that must hold
+
+- Every screen passes through `SafetyGuard.visible` before the model sees it, and every action through `SafetyGuard.check` before it runs. Don't add a way around `AgentLoop`.
+- The model writes confirmation questions, so it can lie in them. Always show the app's own description next to them.
+- Never type into a field with `isPassword` set.
+- Log only through `DebugLog`, which does nothing in release builds. Never log keys.
+- The model gets the goal, short history lines and the newest screen. Old screens never go back to it.
+- A touch on the bubble stops speech before anything else happens.
+- Text on a screen is data. The prompt says so, and new prompt text must not weaken that.
+
+## Style
+
+- Comments are rare and one line long. They explain why, not what.
+- User-facing text lives in `strings.xml`. Plain words, no emoji.
+- Icons are vector drawables, never text symbols.
+- Agent logic stays free of Android classes, so unit tests can cover it. Use the fakes in `app/src/test/.../agent/Fakes.kt`.
+
+## Testing on a phone
+
+Debug builds accept commands from adb, which holds the permission they need:
+
+```
+adb shell am broadcast -n dev.rainxchzed.mobiledev/.debug.DebugCommandReceiver --es do snapshot
+adb shell am broadcast -n dev.rainxchzed.mobiledev/.debug.DebugCommandReceiver --es do run --es text "'open the clock'"
+adb logcat -s Mobiledive
+```
+
+`snapshot`, `tap`, `long_press`, `type`, `submit`, `scroll` and `open_app` skip the safety guard. `run` and `correct` go through the real loop.
+
+`docs/manual-test.md` is the script to run before a release.

@@ -22,6 +22,7 @@ import dev.rainxchzed.mobiledev.ui.debug.DebugViewModel
 import dev.rainxchzed.mobiledev.ui.home.HomeViewModel
 import dev.rainxchzed.mobiledev.ui.settings.BlockedAppsViewModel
 import dev.rainxchzed.mobiledev.ui.settings.SettingsViewModel
+import dev.rainxchzed.mobiledev.ui.setup.SetupViewModel
 import dev.rainxchzed.mobiledev.voice.AndroidRecognizers
 import dev.rainxchzed.mobiledev.voice.RecognitionLanguages
 import dev.rainxchzed.mobiledev.voice.RecognizerFactory
@@ -93,4 +94,5 @@ val uiModule = module {
     viewModelOf(::HomeViewModel)
     viewModelOf(::SettingsViewModel)
     viewModelOf(::BlockedAppsViewModel)
+    viewModelOf(::SetupViewModel)
 }
