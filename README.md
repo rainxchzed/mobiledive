@@ -80,6 +80,7 @@ Planned for v0.2:
 
 - a voice activity detector that starts the speech recognizer only when someone speaks. It would remove the beeps and the need to mute notifications, and save battery and data
 - short notes that it keeps during a task, so it remembers what it saw on earlier screens
+- reading the names in Telegram's chat list, which Telegram gives to accessibility services only when a row is selected
 - screenshots and vision for screens without readable text
 - an MCP server for development
 - a hosted option without your own key
