@@ -91,4 +91,8 @@ Release builds are signed when a `keystore.properties` file with `storeFile`, `s
 
 The [manual test script](docs/manual-test.md) covers what unit tests can't.
 
+## License
+
+[Apache License 2.0](LICENSE)
+
 Built with LLM assistance.
