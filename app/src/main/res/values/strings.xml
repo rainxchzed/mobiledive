@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mobiledive</string>
+    <string name="service_summary">Reads the screen and taps for you while a task runs</string>
+    <string name="service_description">Mobiledive reads the text and buttons on the current screen, and taps, types and scrolls for you. It does this only while a task you started is running. During a task, the screen text is sent to the AI provider you chose, and nowhere else.</string>
+</resources>

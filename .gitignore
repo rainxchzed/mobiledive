@@ -1,0 +1,15 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.log
+*.hprof
+.idea/
+*.iml
+captures/
+.claude/settings.local.json
