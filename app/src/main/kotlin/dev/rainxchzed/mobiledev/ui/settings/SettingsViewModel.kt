@@ -1,0 +1,133 @@
+package dev.rainxchzed.mobiledev.ui.settings
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.rainxchzed.mobiledev.data.AgentSettings
+import dev.rainxchzed.mobiledev.data.Provider
+import dev.rainxchzed.mobiledev.data.SettingsRepository
+import dev.rainxchzed.mobiledev.llm.BaseUrl
+import dev.rainxchzed.mobiledev.llm.ConnectionResult
+import dev.rainxchzed.mobiledev.llm.ConnectionTest
+import io.ktor.http.Url
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SettingsState(
+    val saved: AgentSettings = AgentSettings(),
+    val keyField: TextFieldState = TextFieldState(),
+    val urlInput: String = "",
+    val modelInput: String = "",
+    val testing: Boolean = false,
+    val testResult: ConnectionResult? = null,
+) {
+    val keyInput: String get() = keyField.text.toString()
+    val keySaved: Boolean get() = saved.provider in saved.savedKeys
+    val urlInvalid: Boolean get() = urlInput.isNotBlank() && BaseUrl.normalize(urlInput) == null
+    val canTest: Boolean
+        get() = !testing && when (saved.provider) {
+            Provider.ANTHROPIC -> keySaved || keyInput.isNotBlank()
+            Provider.OPENAI_COMPATIBLE -> BaseUrl.normalize(urlInput) != null && modelInput.isNotBlank()
+        }
+}
+
+sealed interface SettingsAction {
+    data class OnProviderClick(val provider: Provider) : SettingsAction
+    data object OnSaveKeyClick : SettingsAction
+    data object OnRemoveKeyClick : SettingsAction
+    data class OnAnthropicModelClick(val model: String) : SettingsAction
+    data class OnUrlChange(val value: String) : SettingsAction
+    data class OnModelChange(val value: String) : SettingsAction
+    data class OnMaxStepsChange(val steps: Int) : SettingsAction
+    data object OnTestClick : SettingsAction
+    data object OnLocalNetworkAnswer : SettingsAction
+}
+
+sealed interface SettingsEvent {
+    data object AskForLocalNetwork : SettingsEvent
+}
+
+class SettingsViewModel(
+    private val settings: SettingsRepository,
+    private val connectionTest: ConnectionTest,
+) : ViewModel() {
+    private val _state = MutableStateFlow(SettingsState())
+    val state = _state.asStateFlow()
+
+    private val _events = Channel<SettingsEvent>()
+    val events = _events.receiveAsFlow()
+
+    init {
+        viewModelScope.launch {
+            val first = settings.settings.first()
+            _state.update { it.copy(saved = first, urlInput = first.compatibleUrl, modelInput = first.compatibleModel) }
+        }
+        settings.settings.onEach { saved -> _state.update { it.copy(saved = saved) } }.launchIn(viewModelScope)
+    }
+
+    fun onAction(action: SettingsAction) {
+        when (action) {
+            is SettingsAction.OnProviderClick -> {
+                state.value.keyField.clearText()
+                _state.update { it.copy(testResult = null) }
+                save { setProvider(action.provider) }
+            }
+            SettingsAction.OnSaveKeyClick -> viewModelScope.launch { saveTypedKey() }
+            SettingsAction.OnRemoveKeyClick -> {
+                _state.update { it.copy(testResult = null) }
+                save { deleteKey(state.value.saved.provider) }
+            }
+            is SettingsAction.OnAnthropicModelClick -> {
+                _state.update { it.copy(testResult = null) }
+                save { setAnthropicModel(action.model) }
+            }
+            is SettingsAction.OnUrlChange -> {
+                _state.update { it.copy(urlInput = action.value, testResult = null) }
+                save { setCompatibleUrl(BaseUrl.normalize(action.value).orEmpty()) }
+            }
+            is SettingsAction.OnModelChange -> {
+                _state.update { it.copy(modelInput = action.value, testResult = null) }
+                save { setCompatibleModel(action.value.trim()) }
+            }
+            is SettingsAction.OnMaxStepsChange -> save { setMaxSteps(action.steps) }
+            SettingsAction.OnTestClick -> onTestClick()
+            SettingsAction.OnLocalNetworkAnswer -> test()
+        }
+    }
+
+    private fun save(change: suspend SettingsRepository.() -> Unit) {
+        viewModelScope.launch { settings.change() }
+    }
+
+    private suspend fun saveTypedKey() {
+        val typed = state.value.keyInput
+        if (typed.isBlank()) return
+        settings.saveKey(state.value.saved.provider, typed)
+        state.value.keyField.clearText()
+        _state.update { it.copy(testResult = null) }
+    }
+
+    private fun onTestClick() {
+        val url = BaseUrl.normalize(state.value.urlInput)
+        val needsLocalNetwork = state.value.saved.provider == Provider.OPENAI_COMPATIBLE &&
+            url != null && BaseUrl.isLocalNetwork(Url(url).host)
+        if (needsLocalNetwork) viewModelScope.launch { _events.send(SettingsEvent.AskForLocalNetwork) } else test()
+    }
+
+    private fun test() {
+        viewModelScope.launch {
+            _state.update { it.copy(testing = true, testResult = null) }
+            saveTypedKey()
+            val result = connectionTest.run()
+            _state.update { it.copy(testing = false, testResult = result) }
+        }
+    }
+}

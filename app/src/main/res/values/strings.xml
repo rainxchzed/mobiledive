@@ -3,4 +3,83 @@
     <string name="app_name">Mobiledive</string>
     <string name="service_summary">Reads the screen and taps for you while a task runs</string>
     <string name="service_description">Mobiledive reads the text and buttons on the current screen, and taps, types and scrolls for you. It does this only while a task you started is running. During a task, the screen text is sent to the AI provider you chose, and nowhere else.</string>
+
+    <string name="settings">Settings</string>
+    <string name="go_back">Back</string>
+    <string name="run">Run</string>
+    <string name="stop">Stop</string>
+    <string name="send_answer">Send answer</string>
+
+    <string name="home_goal_label">What should your phone do?</string>
+    <string name="home_goal_hint">Turn on dark mode</string>
+    <string name="home_service_off">The accessibility service is off, so Mobiledive can\'t see or tap anything.</string>
+    <string name="home_turn_on">Turn on</string>
+    <string name="home_no_provider">Add a provider and an API key to run tasks.</string>
+    <string name="home_open_settings">Open settings</string>
+    <string name="home_answer_hint">Your answer</string>
+    <string name="home_steps">Steps</string>
+    <string name="home_tokens">%1$s tokens used: %2$s in, %3$s out</string>
+
+    <string name="status_reading">Reading screen</string>
+    <string name="status_thinking">Thinking</string>
+    <string name="status_waiting">Waiting</string>
+    <string name="status_waiting_for_you">Waiting for you</string>
+    <string name="status_tapping">Tapping %1$s</string>
+    <string name="status_holding">Holding %1$s</string>
+    <string name="status_typing">Typing in %1$s</string>
+    <string name="status_scrolling_up">Scrolling up</string>
+    <string name="status_scrolling_down">Scrolling down</string>
+    <string name="status_scrolling_left">Scrolling left</string>
+    <string name="status_scrolling_right">Scrolling right</string>
+    <string name="status_back">Going back</string>
+    <string name="status_home">Going to the home screen</string>
+    <string name="status_recents">Opening recent apps</string>
+    <string name="status_notifications">Opening notifications</string>
+    <string name="status_opening">Opening %1$s</string>
+
+    <string name="outcome_stopped">Stopped.</string>
+    <string name="outcome_out_of_steps">I ran out of steps after %1$d. You can raise the limit in settings.</string>
+    <string name="outcome_service_off">The accessibility service is off. Turn it on and try again.</string>
+    <string name="outcome_no_action">The model kept answering without choosing an action. Try again, or pick another model.</string>
+    <string name="outcome_crashed">Something went wrong inside Mobiledive, so the task stopped.</string>
+
+    <string name="error_not_configured">Add a provider and an API key in settings first.</string>
+    <string name="error_bad_key">The provider didn\'t accept your API key. Check it in settings.</string>
+    <string name="error_no_credit">Your provider account has no credit left.</string>
+    <string name="error_not_found">The provider doesn\'t know this model or address. Check both in settings.</string>
+    <string name="error_rate_limited">The provider is limiting your requests. Wait a minute and try again.</string>
+    <string name="error_server_busy">The provider is having trouble right now. Try again soon.</string>
+    <string name="error_offline">I couldn\'t reach the provider. Check your connection and the address.</string>
+    <string name="error_refused">The model declined this task.</string>
+    <string name="error_unreadable">The provider sent an answer Mobiledive couldn\'t read.</string>
+    <string name="error_rejected">The provider rejected the request (%1$d). %2$s</string>
+
+    <string name="provider">Provider</string>
+    <string name="provider_anthropic">Anthropic</string>
+    <string name="provider_compatible">OpenAI-compatible</string>
+    <string name="provider_data_note">During a task, the text on your screen goes to the provider you pick here, and nowhere else. Mobiledive has no server of its own.</string>
+    <string name="model">Model</string>
+    <string name="model_sonnet">Claude Sonnet 5.6</string>
+    <string name="model_sonnet_note">Best at finding its way around apps</string>
+    <string name="model_haiku">Claude Haiku 5.5</string>
+    <string name="model_haiku_note">Cheaper, for simple tasks</string>
+    <string name="api_key">API key</string>
+    <string name="api_key_saved">Key saved, encrypted on this phone. Enter a new one to replace it.</string>
+    <string name="api_key_missing">Stored encrypted on this phone.</string>
+    <string name="api_key_optional">Stored encrypted on this phone. Leave it empty if your server needs none.</string>
+    <string name="save_key">Save key</string>
+    <string name="remove_key">Remove key</string>
+    <string name="base_url">Base URL</string>
+    <string name="base_url_hint">https://openrouter.ai/api/v1</string>
+    <string name="base_url_note">OpenRouter, DeepSeek, Kimi, or a server on your network. Plain http works for local addresses only.</string>
+    <string name="base_url_invalid">Enter a full https address. Plain http works for local addresses only.</string>
+    <string name="model_name">Model name</string>
+    <string name="model_name_note">As the provider writes it. The model must support function calling.</string>
+    <string name="test_connection">Test connection</string>
+    <string name="testing">Testing</string>
+    <string name="test_ok">It works. The test used %1$d tokens.</string>
+    <string name="test_no_tools">The model answered but didn\'t use the tool it was given. Pick one that supports function calling.</string>
+    <string name="max_steps">Step limit</string>
+    <string name="max_steps_note">A task stops after %1$d steps</string>
+    <string name="debug_tools">Debug tools</string>
 </resources>

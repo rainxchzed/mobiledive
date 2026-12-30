@@ -60,7 +60,7 @@ class AccessibilityPhone(
             is AgentAction.Tap -> tap(service, node, preferGesture)
             is AgentAction.LongPress -> longPress(service, node)
             is AgentAction.Type -> type(node, action.text, action.submit)
-            is AgentAction.Scroll -> scroll(service, node, action.direction)
+            is AgentAction.Scroll -> scroll(service, scrollTarget(node, screen), action.direction)
             else -> ActionResult.Failed("Not an element action")
         }
     }
@@ -90,7 +90,8 @@ class AccessibilityPhone(
     }
 
     private suspend fun type(node: UiNode, text: String, submit: Boolean): ActionResult {
-        val info = refreshed(node)?.info ?: return gone
+        val field = (sequenceOf(node) + node.ancestors()).firstOrNull { it.editable } ?: node
+        val info = refreshed(field)?.info ?: return gone
         if (info.isPassword) return ActionResult.Failed("This is a password field, so nothing was typed")
         if (!info.isEditable) return ActionResult.Failed("This element is not a text field")
         if (!info.isFocused && !info.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
@@ -119,10 +120,9 @@ class AccessibilityPhone(
 
     private suspend fun scroll(
         service: AccessibilityService,
-        node: UiNode,
+        target: UiNode,
         direction: ScrollDirection,
     ): ActionResult {
-        val target = (sequenceOf(node) + node.ancestors()).firstOrNull { it.scrollable } ?: node
         val info = (target.handle as? AccessibilityNodeInfo)?.takeIf { it.refresh() } ?: return gone
         val action = scrollActions(direction).firstOrNull { it in info.actionList }
         if (action != null && info.performAction(action.id)) return ActionResult.Ok()
@@ -132,6 +132,12 @@ class AccessibilityPhone(
             ActionResult.Failed("The swipe was cancelled")
         }
     }
+
+    // Models often name a title or a row, and mean the list it belongs to.
+    private fun scrollTarget(node: UiNode, screen: ScreenSnapshot): UiNode =
+        (sequenceOf(node) + node.ancestors()).firstOrNull { it.scrollable }
+            ?: screen.root?.descendants()?.firstOrNull { it.scrollable && it.visible }
+            ?: node
 
     // Forward and backward carry no axis, so sideways scrolls without a real action use a swipe.
     private fun scrollActions(direction: ScrollDirection): List<AccessibilityAction> = when (direction) {

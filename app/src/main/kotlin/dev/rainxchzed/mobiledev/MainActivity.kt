@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import dev.rainxchzed.mobiledev.ui.debug.DebugRoot
+import dev.rainxchzed.mobiledev.ui.navigation.AppNavigation
 import dev.rainxchzed.mobiledev.ui.theme.MobilediveTheme
 
 class MainActivity : ComponentActivity() {
@@ -12,7 +12,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MobilediveTheme { DebugRoot() }
+            MobilediveTheme { AppNavigation() }
         }
     }
 }
