@@ -79,7 +79,7 @@ fun SetupRoot(
             done = providerState.testResult is ConnectionResult.Works,
             onNext = next,
         ) {
-            ProviderForm(providerState, provider::onAction)
+            ProviderForm(providerState, provider::onAction, showDataNote = false)
             Note(stringResource(R.string.setup_provider_test))
         }
         1 -> SetupStep(step, R.string.setup_service_title, R.string.setup_service_text, serviceOn, next) {

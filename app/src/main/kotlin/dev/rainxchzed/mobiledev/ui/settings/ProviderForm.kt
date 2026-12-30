@@ -38,11 +38,11 @@ import dev.rainxchzed.mobiledev.ui.common.Section
 import dev.rainxchzed.mobiledev.ui.common.text
 
 @Composable
-fun ProviderForm(state: SettingsState, onAction: (SettingsAction) -> Unit) {
+fun ProviderForm(state: SettingsState, onAction: (SettingsAction) -> Unit, showDataNote: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         Section(stringResource(R.string.provider)) {
             ProviderPicker(state.saved.provider, onAction)
-            Note(stringResource(R.string.provider_data_note))
+            if (showDataNote) Note(stringResource(R.string.provider_data_note))
         }
         if (state.saved.provider == Provider.OPENAI_COMPATIBLE) ServerFields(state, onAction)
         KeyField(state, onAction)
