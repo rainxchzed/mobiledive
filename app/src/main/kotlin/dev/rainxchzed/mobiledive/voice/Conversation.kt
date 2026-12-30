@@ -70,6 +70,7 @@ class Conversation(
         countdown = null
         own.value = Own()
         _state.value = ConversationState()
+        phone.onConversationEnd()
     }
 
     // Any touch silences the voice before anything else happens.

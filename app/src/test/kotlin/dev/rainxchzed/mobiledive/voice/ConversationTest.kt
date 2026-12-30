@@ -95,6 +95,7 @@ class ConversationTest {
         val voice = FakeVoice(test.backgroundScope)
         var touchedAt = 0L
         var awake = true
+        var muted = false
         val runner = AgentRunner(test.backgroundScope, phone) { TaskSetup(llm, SafetyRules(), phoneFacts, maxSteps, budget) }
         val conversation = Conversation(
             scope = CoroutineScope(test.backgroundScope.coroutineContext + SupervisorJob(test.backgroundScope.coroutineContext.job)),
@@ -108,7 +109,14 @@ class ConversationTest {
                 override fun letGo() = Unit
             },
             phone = object : OwnerPhone {
-                override fun onConversationStart() = Unit
+                override fun onConversationStart() {
+                    muted = true
+                }
+
+                override fun onConversationEnd() {
+                    muted = false
+                }
+
                 override suspend fun language() = "en-US"
                 override fun now() = test.currentTime
                 override fun lastTouchAt() = touchedAt
@@ -279,6 +287,28 @@ class ConversationTest {
             assertFalse(state.open)
             assertFalse(runner.state.value.running)
         }
+
+    @Test
+    fun `notifications are muted only while a conversation is open`() {
+        conversation {
+            assertTrue(muted)
+            say("bye")
+            assertFalse(muted)
+            start()
+            assertTrue(muted)
+            conversation.end()
+            assertFalse(muted)
+            start()
+            pass(60_000)
+            assertFalse(muted)
+        }
+        conversation {
+            toCountdown()
+            awake = false
+            pass(1_000)
+            assertFalse(muted)
+        }
+    }
 
     @Test
     fun `bye ends it, even during a countdown`() = conversation {

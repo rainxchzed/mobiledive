@@ -28,6 +28,7 @@ import dev.rainxchzed.mobiledive.ui.setup.SetupViewModel
 import dev.rainxchzed.mobiledive.voice.AndroidRecognizers
 import dev.rainxchzed.mobiledive.voice.Conversation
 import dev.rainxchzed.mobiledive.voice.HoldCue
+import dev.rainxchzed.mobiledive.voice.NotificationSounds
 import dev.rainxchzed.mobiledive.voice.OwnerPhone
 import dev.rainxchzed.mobiledive.voice.RecognitionLanguages
 import dev.rainxchzed.mobiledive.voice.RecognizerFactory
@@ -100,6 +101,7 @@ val voiceModule = module {
     singleOf(::ReleaseCue) { bind<HoldCue>() }
     singleOf(::Speaker) { bind<SpeechOutput>() }
     singleOf(::SpokenNames)
+    singleOf(::NotificationSounds)
     singleOf(::AndroidRecognizers) { bind<RecognizerFactory>() }
     singleOf(::TalkSession)
     singleOf(::RecognitionLanguages)

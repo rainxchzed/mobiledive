@@ -65,6 +65,8 @@ interface HoldCue {
 interface OwnerPhone {
     fun onConversationStart()
 
+    fun onConversationEnd()
+
     suspend fun language(): String
 
     // Milliseconds on the same clock as lastTouchAt.

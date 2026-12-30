@@ -49,7 +49,8 @@ Use a chat with yourself or a test account for 14 and 15.
 | 16 | Start a conversation and stay silent for 60 seconds | The pill disappears and the microphone is off |
 | 17 | Turn the screen off during a countdown | Nothing is sent, and the conversation is over |
 | 18 | Say "bye" | The conversation ends |
-| 19 | Set the token budget to the lowest value and give it long tasks | It stops at the limit and asks whether to go on |
+| 19 | Start a conversation, stay silent for 15 seconds, then end it | There are no beeps, and the notification volume is the same as before afterwards |
+| 20 | Set the token budget to the lowest value and give it long tasks | It stops at the limit and asks whether to go on |
 
 ## Timing
 

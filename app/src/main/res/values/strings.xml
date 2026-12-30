@@ -29,7 +29,7 @@
     <string name="setup_microphone_text">You talk to Mobiledive in a conversation that you start and end. The microphone is on during the conversation and at no other time. Your phone\'s speech recognition turns your voice into text, and may use the internet for that. You can also type every task.</string>
     <string name="setup_microphone_allow">Allow microphone</string>
     <string name="home_start_conversation">Start conversation</string>
-    <string name="home_conversation_note">The app closes, and a small pill at the top of the screen listens. Say bye or tap the X to end it. It also ends after a minute of silence.</string>
+    <string name="home_conversation_note">The app closes, and a small pill at the top of the screen listens. Say bye or tap the X to end it. It also ends after a minute of silence. Until then, notifications make no sound, if your phone can mute them without muting calls.</string>
     <string name="home_goal_label">Or type a task</string>
     <string name="home_goal_hint">Turn on dark mode</string>
     <string name="home_service_off">The accessibility service is off, so Mobiledive can\'t see or tap anything.</string>

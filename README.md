@@ -54,7 +54,8 @@ These rules lower the risk but don't remove it. A model can misread a screen, an
 
 - It sees only what apps expose to accessibility services. Most games, and apps with poor accessibility support, are partly or fully invisible to it.
 - It can't read screens that hide their content from accessibility services, or anything that exists only as a picture.
-- Android's speech recognition isn't made for listening all the time. An open conversation uses more battery and data than holding a button, and on some phones the recognizer makes a sound every time it starts again, about every five seconds of silence.
+- Android's speech recognition isn't made for listening all the time. An open conversation uses more battery and data than holding a button.
+- Some speech recognizers make a sound every time they start again, about every five seconds of silence. Mobiledive mutes notification sounds during a conversation to stop that, so you won't hear other notifications either. Calls and alarms still ring. On phones where the ringtone and notifications share one volume, it mutes nothing, and you may hear the sounds.
 - An open microphone hears everyone. A TV or another person can give it a task or a correction, so end the conversation when you don't need it.
 - Android's Advanced Protection mode doesn't allow accessibility services like this one.
 - Pressing Enter in a text field needs Android 11 or newer.
