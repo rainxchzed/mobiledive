@@ -108,7 +108,7 @@ class SafetyGuard(
 
     private fun checkTap(action: AgentAction, node: UiNode, screen: ScreenSnapshot, question: String?): Verdict {
         val target = node.clickTarget() ?: node
-        if (screen.packageName in phone.settingsPackages && leadsToProtectedPage(target)) {
+        if (isSettings(screen) && leadsToProtectedPage(target)) {
             return Verdict.Refuse("Only the owner may change accessibility, security and ${phone.ownLabel} settings")
         }
         val labels = actionLabels(node, target)
@@ -221,6 +221,8 @@ class SafetyGuard(
         else -> namesOf(field).any { searchWords.find(it).isNotEmpty() }
     }
 
+    fun isSettings(screen: ScreenSnapshot) = screen.packageName in phone.settingsPackages
+
     // The same names the model sees. The text in the field doesn't count, because a message can have "find" in it.
     private fun namesOf(field: UiNode) = listOfNotNull(field.hint, field.idWords, field.description) + field.placeholders()
 
@@ -230,7 +232,7 @@ class SafetyGuard(
         .filterNot(RiskyWords::isBesideTyping)
 
     private fun isProtectedPage(screen: ScreenSnapshot): Boolean {
-        if (screen.packageName !in phone.settingsPackages) return false
+        if (!isSettings(screen)) return false
         val headings = screen.root?.let { root -> (sequenceOf(root) + root.descendants()).filter(::isHeading).mapNotNull { it.label } }.orEmpty()
         return (headings + listOfNotNull(screen.windowTitle)).any(::isProtected)
     }

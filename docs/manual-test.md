@@ -91,6 +91,15 @@ Use a contact who knows about the test, and always answer "no".
 | 37 | Say "video call" and the name | The question, or the line under it, says that it is a video call |
 | 38 | Open a mail or a chat with a long text about a call | It opens without a question |
 
+## Speed
+
+| # | Do | Passes when |
+| --- | --- | --- |
+| 39 | Say "open the clock" | It says so as soon as the clock is open, without a second "Thinking" |
+| 40 | Say "open Telegram and find the chat with" and a name | It doesn't stop after opening Telegram |
+| 41 | Turn Bluetooth off, then say "turn on Bluetooth" | It says that Bluetooth is on only when it is, not when its page opened |
+| 42 | Say "open the", wait half a second, and say "camera" | Nothing opens before the sentence is complete |
+
 ## Timing
 
 Hold the pill, talk, let go and read the log. Write down the time to the sound and the time to the first spoken word for each spoken task.

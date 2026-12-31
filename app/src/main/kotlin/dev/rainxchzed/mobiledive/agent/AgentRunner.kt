@@ -83,6 +83,8 @@ class AgentRunner(
     // Lets the owner say "the first one" about what the last task found.
     private var earlier = emptyList<RunState>()
 
+    private var early: EarlyAnswer? = null
+
     // A new conversation starts counting tokens from zero, and nothing said earlier counts as asked for.
     @Synchronized
     fun openConversation() {
@@ -90,6 +92,19 @@ class AgentRunner(
         extensions = 0
         said = MutableStateFlow(emptyList())
         _state.update { it.copy(spent = Spent()) }
+    }
+
+    // The owner paused, and may be done. The model is asked already, but nothing is done on the phone.
+    @Synchronized
+    fun prepare(goal: String) {
+        if (goal.isBlank() || _state.value.running) return
+        val past = remembered().map(::past)
+        early?.cancel()
+        early = EarlyAnswer(scope, phone) {
+            // Close to the budget, the task has to ask the owner first.
+            val setup = setups.read()?.takeIf { _state.value.spent.tokens < it.tokenBudget * (1L + extensions) * EARLY_SHARE }
+            setup?.let { EarlyAnswer.Question(counted(it.client), SafetyGuard(it.rules, it.facts), goal, past) }
+        }
     }
 
     @Synchronized
@@ -110,21 +125,18 @@ class AgentRunner(
 
     private fun begin(goal: Said, before: List<Said>) {
         val id = _state.value.id + 1
-        earlier = (earlier + _state.value).filter { run -> run.endedAt?.let { it.elapsedNow() < MEMORY } == true }.takeLast(MAX_EARLIER)
+        earlier = remembered()
         val host = Host(id)
+        val early = early.also { early = null }
         corrections = host.corrections
         saidBefore = before
         said = MutableStateFlow(listOf(goal))
-        _state.value = RunState(
-            id = id,
-            goal = goal.text.trim(),
-            running = true,
-            status = AgentStatus.ReadingScreen,
-            spent = _state.value.spent,
-        )
+        _state.update {
+            RunState(id = id, goal = goal.text.trim(), running = true, status = AgentStatus.ReadingScreen, spent = it.spent)
+        }
         job = scope.launch {
             val outcome = try {
-                execute(goal.text, host)
+                execute(goal.text, host, early)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -132,11 +144,13 @@ class AgentRunner(
                 AgentOutcome.Crashed
             }
             finish(id, outcome)
-        }
+        }.also { it.invokeOnCompletion { early?.cancel() } }
     }
 
     @Synchronized
     fun stop() {
+        early?.cancel()
+        early = null
         if (!_state.value.running) return
         job?.cancel()
         finish(_state.value.id, AgentOutcome.Stopped)
@@ -169,14 +183,17 @@ class AgentRunner(
 
     private fun setPaused(paused: Boolean) = _state.update { if (it.running) it.copy(paused = paused) else it }
 
-    private suspend fun execute(goal: String, host: Host): AgentOutcome {
+    private suspend fun execute(goal: String, host: Host, early: EarlyAnswer?): AgentOutcome {
         val setup = setups.read() ?: return AgentOutcome.Failed(LlmError.NotConfigured)
-        val client = timed(setup.client)
+        val client = counted(setup.client)
         host.prepare(client, setup.tokenBudget)
         val (now, before) = said to saidBefore
         val guard = SafetyGuard(setup.rules, setup.facts) { OwnerWords(now.value, before) }
-        return AgentLoop(phone, client, host, guard, setup.maxSteps, earlier.map(::past)).run(goal)
+        return AgentLoop(phone, early?.before(client) ?: client, host, guard, setup.maxSteps, earlier.map(::past)).run(goal)
     }
+
+    private fun remembered() =
+        (earlier + _state.value).filter { run -> run.endedAt?.let { it.elapsedNow() < MEMORY } == true }.takeLast(MAX_EARLIER)
 
     private fun past(run: RunState) = PastTask(
         run.goal,
@@ -188,10 +205,12 @@ class AgentRunner(
         },
     )
 
-    private fun timed(client: LlmClient) = object : LlmClient {
+    // An early answer that nobody needs was paid for too, so tokens are counted here and not where they are used.
+    private fun counted(client: LlmClient) = object : LlmClient {
         override suspend fun next(request: LlmRequest): LlmResult {
             val (result, time) = measureTimedValue { client.next(request) }
             DebugLog.write("Timing, model: ${time.inWholeMilliseconds} ms, ${result.usage.output} tokens out")
+            _state.update { it.copy(spent = it.spent.copy(tokens = it.spent.tokens + result.usage.total)) }
             return result
         }
     }
@@ -229,9 +248,7 @@ class AgentRunner(
             it.copy(status = status, touched = it.touched || status != AgentStatus.Thinking && status != AgentStatus.ReadingScreen)
         }
 
-        override fun onUsage(usage: TokenUsage) = updateRun(id) {
-            it.copy(usage = it.usage + usage, spent = it.spent.copy(tokens = it.spent.tokens + usage.total))
-        }
+        override fun onUsage(usage: TokenUsage) = updateRun(id) { it.copy(usage = it.usage + usage) }
 
         override fun onStep(entry: String) {
             DebugLog.screen { entry }
@@ -315,5 +332,6 @@ class AgentRunner(
     private companion object {
         val MEMORY = 10.minutes
         const val MAX_EARLIER = 3
+        const val EARLY_SHARE = 0.9
     }
 }

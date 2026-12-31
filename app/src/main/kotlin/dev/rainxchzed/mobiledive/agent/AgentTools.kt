@@ -19,6 +19,17 @@ object AgentTools {
         "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to, confirms, closes everything, calls, joins, " +
             "shares, follows, blocks or logs out: " +
             "a short yes or no question for the owner, such as: Send it to Mom?"
+    private const val FINAL_SUMMARY = "final_summary"
+    private const val FINAL =
+        "Leave this out on almost every action, because the task ends at once and you don't see the next screen. " +
+            "Only when nothing of the goal is left after this action: one plain sentence in the language of the goal saying what is done, " +
+            "such as: The clock is open"
+
+    // Only actions whose effect the app can check. Back may just close the keyboard, and a scroll may not have reached the goal.
+    private val finishing = setOf("tap", "home", "notifications", "open_app")
+
+    // These speak in their own words.
+    private val silent = setOf("ask_user", "done", "end_conversation")
 
     val specs: List<ToolSpec> = listOf(
         tool("tap", "Tap an element. Tapping a text inside a clickable item taps that item.") {
@@ -72,7 +83,13 @@ object AgentTools {
     )
 
     sealed interface Parsed {
-        data class Valid(val action: AgentAction, val say: String? = null, val question: String? = null) : Parsed
+        data class Valid(
+            val action: AgentAction,
+            val say: String? = null,
+            val question: String? = null,
+            val finalSummary: String? = null,
+        ) : Parsed
+
         data class Invalid(val reason: String) : Parsed
     }
 
@@ -102,7 +119,9 @@ object AgentTools {
             else -> return Parsed.Invalid("There is no tool called ${call.name}")
         }
         if (action == null) return Parsed.Invalid("The arguments of ${call.name} were missing or wrong")
-        return Parsed.Valid(action, args.required("say"), args.required("confirm_question"))
+        // Some models fill every field, and "none" is not a sentence.
+        val finalSummary = args.required(FINAL_SUMMARY)?.takeIf { call.name in finishing && ' ' in it }
+        return Parsed.Valid(action, args.required("say"), args.required("confirm_question"), finalSummary)
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -143,7 +162,10 @@ object AgentTools {
         val schema = buildJsonObject {
             put("type", "object")
             putJsonObject("properties") {
-                names += Parameters(this).apply(parameters).apply { optionalString("say", SAY) }.names
+                names += Parameters(this).apply(parameters).apply {
+                    if (name !in silent) optionalString("say", SAY)
+                    if (name in finishing) optionalString(FINAL_SUMMARY, FINAL)
+                }.names
             }
             putJsonArray("required") { names.forEach { add(it) } }
             put("additionalProperties", false)

@@ -53,13 +53,33 @@ class AgentToolsTest {
     }
 
     @Test
-    fun `every tool takes an optional say`() {
-        AgentTools.specs.forEach { tool ->
+    fun `every tool that acts takes an optional say`() {
+        val speaking = setOf("ask_user", "done", "end_conversation")
+        AgentTools.specs.filterNot { it.name in speaking }.forEach { tool ->
             assertTrue(tool.name, "say" in tool.parameters.getValue("properties").jsonObject)
             assertTrue(tool.name, tool.parameters.getValue("required").jsonArray.none { it.jsonPrimitive.content == "say" })
         }
         val spoken = parse("open_app", """{"name":"Clock","say":"Opening the clock"}""")
         assertEquals(AgentTools.Parsed.Valid(AgentAction.OpenApp("Clock"), "Opening the clock"), spoken)
+    }
+
+    @Test
+    fun `only actions with a visible effect can end the task`() {
+        val finishing = AgentTools.specs.filter { "final_summary" in it.parameters.getValue("properties").jsonObject }.map { it.name }
+        assertEquals(listOf("tap", "home", "notifications", "open_app"), finishing)
+        val last = parse("open_app", """{"name":"Clock","final_summary":"The clock is open"}""")
+        assertEquals(AgentTools.Parsed.Valid(AgentAction.OpenApp("Clock"), finalSummary = "The clock is open"), last)
+        assertEquals(valid(AgentAction.Type("n1", "hi")), parse("type", """{"id":"n1","text":"hi","final_summary":"I wrote it"}"""))
+        assertEquals(valid(AgentAction.OpenApp("Clock")), parse("open_app", """{"name":"Clock","final_summary":"none"}"""))
+    }
+
+    // Claude Haiku 5.5 takes at most 24 of them in all strict tools together, and each one makes the schema heavier.
+    @Test
+    fun `the tools have few enough optional parameters`() {
+        val optional = AgentTools.specs.sumOf { tool ->
+            tool.parameters.getValue("properties").jsonObject.size - tool.parameters.getValue("required").jsonArray.size
+        }
+        assertTrue("$optional", optional <= 20)
     }
 
     @Test

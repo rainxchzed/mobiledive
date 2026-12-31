@@ -14,7 +14,10 @@ import dev.rainxchzed.mobiledive.agent.idOf
 import dev.rainxchzed.mobiledive.agent.phoneFacts
 import dev.rainxchzed.mobiledive.agent.reply
 import dev.rainxchzed.mobiledive.agent.screen
+import dev.rainxchzed.mobiledive.llm.LlmError
+import dev.rainxchzed.mobiledive.llm.LlmResult
 import dev.rainxchzed.mobiledive.safety.SafetyRules
+import dev.rainxchzed.mobiledive.safety.Said
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -246,7 +249,7 @@ class ConversationTest {
 
     @Test
     fun `a yes from before the question was asked does not count`() = conversation {
-        llm.onRequest = { if (it == 1) delay(2_000) }
+        llm.onRequest = { if (it == 1) delay(JOIN_MILLIS + 2_000) }
         say("read my last message from Mom")
         pass(1_500)
         mic.send(RecognizerEvent.Partial("yes"))
@@ -629,7 +632,7 @@ class ConversationTest {
         conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), end)) {
             llm.onRequest = { delay(1_000) }
             say("find the first one")
-            pass(1_500)
+            pass(700)
             say(goodbye)
             pass(5_000)
             assertFalse(state.open)
@@ -648,14 +651,151 @@ class ConversationTest {
         mic.send(RecognizerEvent.Final("open the camera"))
         pass(600)
         assertEquals("open the camera", state.hearing)
-        assertTrue(llm.requests.isEmpty())
+        assertFalse(state.running)
         say("and take a picture")
-        assertTrue("Goal: open the camera and take a picture\n" in llm.requests.single().user)
+        assertTrue("Goal: open the camera and take a picture\n" in llm.requests.last().user)
+    }
+
+    private val opens = arrayOf(reply("back"), done)
+
+    @Test
+    fun `asks the model while it waits for more words, and does nothing before the wait is over`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(*opens)) {
+            llm.onRequest = { delay(700) }
+            mic.send(RecognizerEvent.Final("open Telegram"))
+            pass(790)
+            assertEquals(1, llm.requests.size)
+            assertTrue(phone.performed.isEmpty())
+            assertFalse(state.running)
+            pass(20)
+            assertEquals(1, phone.performed.size)
+            pass(700)
+            assertEquals(2, llm.requests.size)
+            assertEquals(220, state.spent.tokens)
+        }
+
+    @Test
+    fun `more words or another screen make the early answer worthless, and it is still counted`() {
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(opens[0], done)) {
+            mic.send(RecognizerEvent.Final("open Telegram"))
+            pass(500)
+            mic.send(RecognizerEvent.Final("no, open the clock"))
+            pass(JOIN_MILLIS)
+            assertTrue("Goal: open Telegram no, open the clock\n" in llm.requests.last().user)
+            assertTrue(phone.performed.isEmpty())
+            assertEquals(220, state.spent.tokens)
+        }
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(opens[0], done)) {
+            mic.send(RecognizerEvent.Final("open Telegram"))
+            pass(500)
+            phone.show(screen(button("Other")))
+            pass(JOIN_MILLIS)
+            assertTrue("Other" in llm.requests.last().user)
+            assertTrue(phone.performed.isEmpty())
+        }
+    }
+
+    @Test
+    fun `nothing is asked early for a goodbye, a stop, an answer or a covered screen`() {
+        for (words in listOf("stop", "thanks bye")) {
+            conversation(llm = ScriptedLlm(done)) {
+                mic.send(RecognizerEvent.Final(words))
+                pass(500)
+                assertEquals(words, state.hearing)
+                assertTrue(llm.requests.isEmpty())
+            }
+        }
+        conversation(llm = ScriptedLlm(done)) {
+            phone.covers = 1
+            mic.send(RecognizerEvent.Final("open the camera"))
+            pass(500)
+            assertTrue(llm.requests.isEmpty())
+            assertTrue(phone.performed.isEmpty())
+        }
+        conversation(llm = ScriptedLlm(reply("ask_user", """{"question":"Which one?"}"""), done)) {
+            say("open the camera")
+            pass(SPEECH_MILLIS)
+            mic.send(RecognizerEvent.Final("the first one"))
+            pass(500)
+            assertEquals(1, llm.requests.size)
+        }
+    }
+
+    @Test
+    fun `text from a blocked app never reaches the early question`() =
+        conversation(screen = screen(button("Balance 1,250"), packageName = phoneFacts.ownPackage), llm = ScriptedLlm(done)) {
+            mic.send(RecognizerEvent.Final("what does it say"))
+            pass(500)
+            assertFalse("Balance" in llm.requests.single().user)
+        }
+
+    @Test
+    fun `an early question that nobody needs any more is cancelled`() =
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(done)) {
+            val finished = mutableListOf<Int>()
+            llm.onRequest = {
+                delay(3_000)
+                finished += it
+            }
+            mic.send(RecognizerEvent.Final("open Telegram"))
+            pass(500)
+            mic.send(RecognizerEvent.Final("and find my dad"))
+            pass(500)
+            phone.show(screen(button("Other")))
+            pass(5_000)
+            assertEquals(listOf(3), finished)
+        }
+
+    @Test
+    fun `an early question ends with a task that was stopped before it began`() = conversation(llm = ScriptedLlm(done)) {
+        val finished = mutableListOf<Int>()
+        llm.onRequest = {
+            delay(3_000)
+            finished += it
+        }
+        mic.send(RecognizerEvent.Final("open Telegram"))
+        pass(500)
+        runner.start(Said("open Telegram", sure = true))
+        runner.stop()
+        pass(5_000)
+        assertFalse(1 in finished)
+    }
+
+    @Test
+    fun `an early failure from before the task began does not end it`() =
+        conversation(llm = ScriptedLlm(LlmResult.Failure(LlmError.Offline), done)) {
+            say("open Telegram")
+            assertEquals(2, llm.requests.size)
+            assertEquals(AgentOutcome.Finished("Finished"), runner.state.value.outcome)
+        }
+
+    @Test
+    fun `nothing is asked early close to the token budget`() = conversation(llm = ScriptedLlm(done), budget = 120) {
+        say("open the camera")
+        pass(SPEECH_MILLIS)
+        mic.send(RecognizerEvent.Final("take a picture"))
+        pass(500)
+        assertEquals(1, llm.requests.size)
+    }
+
+    @Test
+    fun `ending the conversation ends the early question too`() = conversation(llm = ScriptedLlm(done)) {
+        var finished = false
+        llm.onRequest = {
+            delay(3_000)
+            finished = true
+        }
+        mic.send(RecognizerEvent.Final("open the camera"))
+        pass(500)
+        assertEquals(1, llm.requests.size)
+        conversation.end()
+        pass(5_000)
+        assertFalse(finished)
     }
 
     @Test
     fun `a longer pause still makes one request while nothing was done`() =
-        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), done)) {
+        conversation(screen = screen(button("Open")), llm = ScriptedLlm(reply("back"), reply("back"), done)) {
             llm.onRequest = { delay(3_000) }
             say("open Telegram")
             pass(2_000)

@@ -166,13 +166,13 @@ class TalkSessionTest {
         assertEquals(
             listOf(
                 Talk.Hearing("open"),
-                Talk.Hearing("open the clock"),
+                Talk.Hearing("open the clock", paused = true),
                 Talk.Said("open the clock"),
-                Talk.Hearing("send it"),
+                Talk.Hearing("send it", paused = true),
                 Talk.Said("send it", sure = false),
                 Talk.Silence,
                 Talk.Hearing("go"),
-                Talk.Hearing("go"),
+                Talk.Hearing("go", paused = true),
                 Talk.Said("go", sure = false),
             ),
             heard,
@@ -196,7 +196,7 @@ class TalkSessionTest {
         hear(RecognizerEvent.Partial("and find"))
         advanceTimeBy(5_000)
         hear(RecognizerEvent.Final("and find my dad"))
-        assertEquals(Talk.Hearing("open Telegram and find my dad"), heard.last())
+        assertEquals(Talk.Hearing("open Telegram and find my dad", paused = true), heard.last())
         assertTrue(heard.none { it is Talk.Said })
         advanceTimeBy(801)
         assertEquals(Talk.Said("open Telegram and find my dad"), heard.last())

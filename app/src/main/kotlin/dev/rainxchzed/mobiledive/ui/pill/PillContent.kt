@@ -166,7 +166,7 @@ private fun PillLine(state: ConversationState, actions: PillActions, expanded: B
                 maxLines = if (heard == null) 1 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (state.spent.tokens > 0) {
+            if (state.spent.tokens > 0 && state.spent.budget > 0) {
                 Text(
                     text = usageText(state),
                     style = MaterialTheme.typography.bodySmall,

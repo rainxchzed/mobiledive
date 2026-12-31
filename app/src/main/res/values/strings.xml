@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mobiledive</string>
-    <string name="service_summary">Reads the screen and taps for you while a task runs</string>
-    <string name="service_description">Mobiledive reads the text and buttons on the current screen, and taps, types and scrolls for you. It does this only while a task you started is running. During a task, the screen text is sent to the AI provider you chose, and nowhere else.</string>
+    <string name="service_summary">Reads the screen and taps for you, from your request until the task is over</string>
+    <string name="service_description">Mobiledive reads the text and buttons on the current screen, and taps, types and scrolls for you. It starts when you say or type something to it, and stops when the task is over. During that time the text of each screen is sent to the AI provider you chose, and nowhere else.</string>
 
     <string name="settings">Settings</string>
     <string name="go_back">Back</string>
@@ -16,10 +16,10 @@
     <string name="setup_finish">Start using Mobiledive</string>
     <string name="setup_done_mark">Done</string>
     <string name="setup_provider_title">Pick who does the thinking</string>
-    <string name="setup_provider_text">Mobiledive needs an AI provider and your own API key. While a task runs, the text on your screen goes only to the provider you pick here. The key stays on this phone, encrypted.</string>
+    <string name="setup_provider_text">Mobiledive needs an AI provider and your own API key. From the moment you say or type something until the task is over, the text on your screen goes only to the provider you pick here. The key stays on this phone, encrypted.</string>
     <string name="setup_provider_test">Test the connection to continue. It costs a fraction of a cent.</string>
     <string name="setup_service_title">Let it see and tap</string>
-    <string name="setup_service_text">The accessibility service reads the screen and taps for you. It does this only while a task you started is running.</string>
+    <string name="setup_service_text">The accessibility service reads the screen and taps for you. It starts when you say or type something to Mobiledive, and stops when the task is over.</string>
     <string name="setup_service_steps">Open accessibility settings, find Mobiledive under installed or downloaded apps, and turn it on.</string>
     <string name="setup_service_open">Open accessibility settings</string>
     <string name="setup_restricted_title">If Android says the setting is restricted</string>
@@ -126,7 +126,7 @@
     <string name="provider">Provider</string>
     <string name="provider_anthropic">Anthropic</string>
     <string name="provider_compatible">OpenAI-compatible</string>
-    <string name="provider_data_note">During a task, the text on your screen goes to the provider you pick here, and nowhere else. Mobiledive has no server of its own.</string>
+    <string name="provider_data_note">From the moment you say or type something until the task is over, the text on your screen goes to the provider you pick here, and nowhere else. Mobiledive has no server of its own.</string>
     <string name="model">Model</string>
     <string name="model_sonnet">Claude Sonnet 5.6</string>
     <string name="model_sonnet_note">Best at finding its way around apps</string>

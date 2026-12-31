@@ -43,6 +43,7 @@ class DebugCommandReceiver : BroadcastReceiver(), KoinComponent {
             "run" -> withContext(Dispatchers.Main) { conversation.start(text) }
             // The same path as recognized speech, for a phone nobody can talk to.
             "hear" -> withContext(Dispatchers.Main) { conversation.hear(Talk.Hearing(text)) }
+            "pause" -> withContext(Dispatchers.Main) { conversation.hear(Talk.Hearing(text, paused = true)) }
             "say", "correct" -> withContext(Dispatchers.Main) { conversation.hear(Talk.Said(text)) }
             "say_unsure" -> withContext(Dispatchers.Main) { conversation.hear(Talk.Said(text, sure = false)) }
             "tap" -> runner.run(on) { AgentAction.Tap(it) }

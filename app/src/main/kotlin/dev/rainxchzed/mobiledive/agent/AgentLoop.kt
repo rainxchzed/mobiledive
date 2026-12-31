@@ -107,7 +107,13 @@ class AgentLoop(
                     misses = 0
                     if (parsed.action is AgentAction.Done) return AgentOutcome.Finished(parsed.action.summary)
                     if (parsed.action is AgentAction.EndConversation) return AgentOutcome.Goodbye
-                    screen = step(parsed, screen) ?: return AgentOutcome.ServiceOff
+                    val step = step(parsed, screen) ?: return AgentOutcome.ServiceOff
+                    screen = step.screen
+                    if (step.summary != null) {
+                        host.awaitResumed()
+                        // What the owner said meanwhile is still to be done.
+                        if (!hasNewCorrections()) return AgentOutcome.Finished(step.summary)
+                    }
                 }
                 is AgentTools.Parsed.Invalid -> {
                     if (++misses == MAX_MISSES) return AgentOutcome.NoAction
@@ -121,7 +127,10 @@ class AgentLoop(
         }
     }
 
-    private suspend fun step(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot): ScreenSnapshot? {
+    // The summary is there only when the task is over.
+    private class Step(val screen: ScreenSnapshot, val summary: String?)
+
+    private suspend fun step(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot): Step? {
         val action = call.action
         val what = action.describe(screen)
         val clearance = clear(call, screen)
@@ -140,7 +149,16 @@ class AgentLoop(
         val entry = "$what: ${outcome(action, result, changed)}"
         history += entry
         host.onStep(entry)
-        return next
+        val asked = (clearance as? Clearance.Granted)?.asked != false
+        return Step(next, call.finalSummary?.takeIf { !asked && worked(action, result, before, next) })
+    }
+
+    // Only what the app can see for itself. Whatever it asked about, or what left something in the way, the model looks at again.
+    private suspend fun worked(action: AgentAction, result: ActionResult, before: ScreenSnapshot, next: ScreenSnapshot): Boolean {
+        if (result !is ActionResult.Ok || next.hidden) return false
+        if (action != AgentAction.Press(GlobalKey.NOTIFICATIONS) && phone.isCovered()) return false
+        val app = (action as? AgentAction.OpenApp)?.let { phone.findApp(it.name) }
+        return showsEffect(action, before, next, app, guard.isSettings(next))
     }
 
     // Closes the notification shade, and the recent apps or a dialog from the last task, one Back press at a time.
@@ -157,7 +175,7 @@ class AgentLoop(
     private suspend fun read(): ScreenSnapshot? = phone.readScreen()?.let(guard::visible)
 
     private sealed interface Clearance {
-        class Granted(val screen: ScreenSnapshot) : Clearance
+        class Granted(val screen: ScreenSnapshot, val asked: Boolean) : Clearance
         class Refused(val result: ActionResult.Failed) : Clearance
     }
 
@@ -177,7 +195,7 @@ class AgentLoop(
             }
         }
         if (call.action !is AgentAction.AskUser) ownersPart = false
-        return Clearance.Granted(screen)
+        return Clearance.Granted(screen, asked = false)
     }
 
     private suspend fun confirm(call: AgentTools.Parsed.Valid, screen: ScreenSnapshot, confirmation: Confirmation): Clearance {
@@ -210,9 +228,9 @@ class AgentLoop(
             decision == Decision.UNCLEAR -> refused("The owner gave no clear answer${answer.quoted()}, so nothing was done")
             latest == null || !same && confirmation.way == Way.COUNTDOWN -> refused("The screen changed during the countdown, so nothing was done")
             !same -> refused("The page or the text changed before the owner said yes, so nothing was done. Look again, and ask again if it still fits")
-            confirmation.way == Way.COUNTDOWN -> Clearance.Granted(latest)
+            confirmation.way == Way.COUNTDOWN -> Clearance.Granted(latest, asked = true)
             // What changed while the owner was answering is not the effect of the action.
-            else -> Clearance.Granted(screen.copy(text = latest.text))
+            else -> Clearance.Granted(screen.copy(text = latest.text), asked = true)
         }
     }
 

@@ -94,10 +94,17 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
         return if (screens.size > 1) screens.removeAt(0) else screens.single()
     }
 
+    fun show(screen: ScreenSnapshot) {
+        screens.clear()
+        screens += screen
+    }
+
     var blockedUntil: CompletableDeferred<Unit>? = null
     var apps = listOf(InstalledApp("com.example.mybank", "My Bank"), InstalledApp("com.example.clock", "Clock"))
 
     override suspend fun findApp(name: String): InstalledApp? = AppMatcher.find(name, apps)
+
+    var onPerform: () -> Unit = {}
 
     // How many Back presses it takes until nothing covers the screen any more.
     var covers = 0
@@ -107,6 +114,7 @@ class FakePhone(private val screens: MutableList<ScreenSnapshot>) : Phone {
     override suspend fun perform(action: AgentAction, screen: ScreenSnapshot, preferGesture: Boolean): ActionResult {
         performed += action
         if (action == AgentAction.Press(GlobalKey.BACK) && covers > 0) covers--
+        onPerform()
         blockedUntil?.await()
         gestures += preferGesture
         return result

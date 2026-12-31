@@ -1,5 +1,6 @@
 package dev.rainxchzed.mobiledive.agent
 
+import dev.rainxchzed.mobiledive.accessibility.Bounds
 import dev.rainxchzed.mobiledive.accessibility.ScreenSnapshot
 import dev.rainxchzed.mobiledive.accessibility.UiNode
 import dev.rainxchzed.mobiledive.llm.LlmError
@@ -11,6 +12,7 @@ import dev.rainxchzed.mobiledive.safety.Said
 import dev.rainxchzed.mobiledive.safety.Way
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -448,5 +450,75 @@ class AgentLoopTest {
         assertTrue(phone.performed.isEmpty())
         assertTrue(host.said.isEmpty())
         assertTrue("My Bank is blocked" in host.steps.single())
+    }
+
+    private val openClock = reply("open_app", """{"name":"Clock","final_summary":"The clock is open"}""")
+    private val clock = screen(button("Alarm"), packageName = "com.example.clock")
+    private val looked = reply("done", """{"summary":"I looked again"}""")
+
+    @Test
+    fun `the last action ends the task without another question to the model`() = runTest {
+        val llm = ScriptedLlm(openClock, looked)
+        assertEquals(AgentOutcome.Finished("The clock is open"), loop(phone(first, clock), llm).run("open the clock"))
+        assertEquals(1, llm.requests.size)
+        assertEquals(listOf("open app \"Clock\": done"), host.steps)
+    }
+
+    @Test
+    fun `the model looks again when the last action failed or something else is in front`() = runTest {
+        val again = AgentOutcome.Finished("I looked again")
+        assertEquals(again, loop(phone(first, second), ScriptedLlm(openClock, looked)).run("open the clock"))
+        val failing = phone(first, clock).apply { result = ActionResult.Failed("Gone") }
+        assertEquals(again, loop(failing, ScriptedLlm(openClock, looked)).run("open the clock"))
+
+        val mybank = screen(button("Pay"), packageName = "com.example.mybank")
+        val home = reply("home", """{"final_summary":"You are on the home screen"}""")
+        assertEquals(again, loop(phone(first, mybank), ScriptedLlm(home, looked)).run("go home"))
+        assertEquals(again, loop(phone(first), ScriptedLlm(home, looked)).run("go home"))
+    }
+
+    @Test
+    fun `the model looks again when a dialog came up`() = runTest {
+        val home = reply("home", """{"final_summary":"You are on the home screen"}""")
+        val phone = phone(first, second).apply { onPerform = { covers = 2 } }
+        assertEquals(AgentOutcome.Finished("I looked again"), loop(phone, ScriptedLlm(home, looked)).run("go home"))
+        val shade = reply("notifications", """{"final_summary":"Here are your notifications"}""")
+        val open = phone(first, second).apply { onPerform = { covers = 1 } }
+        assertEquals(AgentOutcome.Finished("Here are your notifications"), loop(open, ScriptedLlm(shade, looked)).run("show my notifications"))
+    }
+
+    @Test
+    fun `whatever the owner was asked about and the page of a setting are looked at again`() = runTest {
+        // The same page proves a tap that needs no question.
+        fun page(name: String) = screen(UiNode(className = "android.widget.TextView", text = name, bounds = Bounds(0, 500, 900, 600)))
+        val tap = reply("tap", """{"id":"n1","final_summary":"I did it"}""")
+        assertEquals(AgentOutcome.Finished("I did it"), loop(phone(first, page("Display")), ScriptedLlm(tap, looked)).run("open display"))
+
+        // The page of a setting proves nothing about the setting.
+        val settings = page("Display").copy(packageName = "com.android.settings")
+        assertEquals(AgentOutcome.Finished("I looked again"), loop(phone(first, settings), ScriptedLlm(tap, looked)).run("open display"))
+
+        val delete = screen(button("Delete"))
+        val asked = loop(phone(delete, delete, page("Delete")), ScriptedLlm(tap, looked))
+        assertEquals(AgentOutcome.Finished("I looked again"), asked.run("delete it"))
+        assertEquals(1, host.confirmations.size)
+    }
+
+    @Test
+    fun `what the owner says during the last action is still done`() = runTest {
+        val llm = ScriptedLlm(openClock, looked)
+        val phone = phone(first, clock).apply { onPerform = { host.corrections.value = listOf("and set an alarm") } }
+        assertEquals(AgentOutcome.Finished("I looked again"), loop(phone, llm).run("open the clock"))
+        assertTrue("- and set an alarm" in llm.requests.last().user)
+    }
+
+    @Test
+    fun `the last action waits for the owner to finish talking`() = runTest {
+        val phone = phone(first, clock).apply { onPerform = { host.paused.value = true } }
+        val run = async { loop(phone, ScriptedLlm(openClock, looked)).run("open the clock") }
+        runCurrent()
+        assertFalse(run.isCompleted)
+        host.paused.value = false
+        assertEquals(AgentOutcome.Finished("The clock is open"), run.await())
     }
 }

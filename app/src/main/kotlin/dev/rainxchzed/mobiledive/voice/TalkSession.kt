@@ -25,7 +25,8 @@ sealed interface Hearing {
 
 // What an open mic reports while a conversation goes on.
 sealed interface Talk {
-    data class Hearing(val text: String) : Talk
+    // Paused means that a sentence is over, so this may be all the owner wants to say.
+    data class Hearing(val text: String, val paused: Boolean = false) : Talk
     data class Said(val text: String, val sure: Boolean = true) : Talk
     data object Silence : Talk
 
@@ -127,7 +128,7 @@ class TalkSession(private val recognizers: RecognizerFactory) {
             if (text.isBlank()) return if (phrases.isEmpty()) onTalk(Talk.Silence) else Unit
             phrases += Talk.Said(text.trim(), sure)
             waitedLonger = false
-            onTalk(Talk.Hearing(textWith()))
+            onTalk(Talk.Hearing(textWith(), paused = true))
             waitForMore(JOIN_MILLIS)
         }
 

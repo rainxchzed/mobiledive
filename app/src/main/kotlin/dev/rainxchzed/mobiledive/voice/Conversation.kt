@@ -195,7 +195,10 @@ class Conversation(
 
     private fun onTalk(talk: Talk) {
         when (talk) {
-            is Talk.Hearing -> if (runner.state.value.prompt == null) runner.pause()
+            is Talk.Hearing -> if (runner.state.value.prompt == null) {
+                runner.pause()
+                if (talk.paused && !SpokenCommand.isBye(talk.text) && !SpokenCommand.isStop(talk.text)) runner.prepare(talk.text)
+            }
             Talk.Silence -> runner.resume()
             Talk.Started -> Unit
             is Talk.Said -> onSaid(Said(talk.text, talk.sure))
