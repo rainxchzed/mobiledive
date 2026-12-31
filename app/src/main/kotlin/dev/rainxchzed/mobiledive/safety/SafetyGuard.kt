@@ -112,21 +112,28 @@ class SafetyGuard(
             return Verdict.Refuse("Only the owner may change accessibility, security and ${phone.ownLabel} settings")
         }
         val labels = actionLabels(node, target)
-        val matches = labels.flatMap(risky::find).distinct()
+        val matches = labels.flatMap(::riskyIn).distinct()
         if (matches.isEmpty()) return Verdict.Allow
         // A mail that only mentions "confirm" is not a button that pays.
         val onButton = labels.filter { wordCount(it) <= MAX_BUTTON_WORDS }.flatMap(risky::find)
         val pays = matches.any(RiskyWords::isPaying) || onButton.any { pays(it, screen) }
-        val name = ScreenSerializer.clean(node.readableName() ?: target.readableName().orEmpty())
+        val name = node.readableName() ?: target.readableName().orEmpty()
+        // "Mom, Mobile" doesn't tell the owner that the button calls.
+        val why = if (riskyIn(name).isEmpty()) labels.firstOrNull { riskyIn(it).isNotEmpty() } else null
+        val button = when {
+            why == null -> quoted(name)
+            name.isBlank() -> quoted(why)
+            else -> "${quoted(name)} (${quoted(why)})"
+        }
         val told = if (action is AgentAction.Tap) asTold(matches, screen, labels) { saidBack.typedMessage(screen, ::isSearch) } else null
-        return confirm("Tap \"$name\" in ${screen.appLabel}", matches, pays, question, told)
+        return confirm("Tap $button in ${screen.appLabel}", matches, pays, question, told)
     }
 
     // "Swipe up to pay" has no button to check, so the text on the screen has to say it.
     private fun checkSwipe(action: AgentAction.Swipe, screen: ScreenSnapshot, question: String?): Verdict {
         val told = screen.nodes.values.mapNotNull { it.label }.filter { swipeWords.find(it).isNotEmpty() && sideways.find(it).isEmpty() }
         val node = action.id?.let(screen.nodes::get)
-        val matches = (told + node?.let { actionLabels(it, it) }.orEmpty()).flatMap(risky::find).distinct()
+        val matches = (told.flatMap(risky::find) + node?.let { actionLabels(it, it) }.orEmpty().flatMap(::riskyIn)).distinct()
         if (matches.isEmpty()) return Verdict.Allow
         val on = node?.readableName()?.let { " on \"${ScreenSerializer.clean(it)}\"" }.orEmpty()
         val pays = matches.any { pays(it, screen) }
@@ -178,14 +185,28 @@ class SafetyGuard(
         val isButton = target.children.any { it.className == "android.widget.Button" && it.label == null }
         val longest = if (isButton) MAX_BUTTON_WORDS else MAX_WORDS
         val short = if (labels.size <= MAX_LABELS) labels.filter { wordCount(it) <= longest } else emptyList()
+        // "Sign out of all accounts" is a whole row in the settings of many apps.
+        val only = labels.singleOrNull()?.takeIf { atStart(it).any(RiskyWords::isEveryday) }
         val own = listOfNotNull(node.label, target.label)
         // An icon button without a description often still says what it does in its id.
         val ids = if (own.isEmpty() && labels.isEmpty()) (inside + target).mapNotNull { it.idWords?.replace(camelCase, " ") } else emptyList()
-        return own + short + ids
+        return (own + short + listOfNotNull(only) + ids).distinct()
     }
 
-    // An amount such as 25 000 doesn't make a label long.
-    private fun wordCount(label: String) = RiskyWords.withoutAmounts(label).split(' ').count { it.any(Char::isLetterOrDigit) }
+    // "Call Mom" is a button, and a long mail with "call" somewhere in it is not.
+    private fun riskyIn(label: String): List<String> {
+        val everyday = if (spelled(label).size <= MAX_BUTTON_WORDS) risky.find(RiskyWords.withoutHarmless(label)) else atStart(label)
+        return risky.find(label).filter { !RiskyWords.isEveryday(it) || it in everyday }
+    }
+
+    private fun atStart(label: String) = risky.find(spelled(RiskyWords.withoutHarmless(label)).take(2).joinToString(" "))
+
+    private fun spelled(label: String) = label.split(' ').filter { it.any(Char::isLetter) }
+
+    private fun quoted(label: String) = "\"${ScreenSerializer.clean(label)}\""
+
+    // An amount such as 25 000 or a phone number doesn't make a label long.
+    private fun wordCount(label: String) = RiskyWords.withoutAmounts(label).replace(phoneNumber, "").split(' ').count { it.any(Char::isLetterOrDigit) }
 
     // Enter usually sends text that has words in it. A bare number, such as a page to jump to, needs a sign of sending.
     private fun mayEnterSend(text: String, field: UiNode, screen: ScreenSnapshot): Boolean {
@@ -205,7 +226,8 @@ class SafetyGuard(
 
     private fun riskyButtons(screen: ScreenSnapshot): List<String> = screen.nodes.values
         .flatMap { node -> node.clickTarget()?.let { actionLabels(node, it) }.orEmpty() }
-        .flatMap(risky::find)
+        .flatMap(::riskyIn)
+        .filterNot(RiskyWords::isBesideTyping)
 
     private fun isProtectedPage(screen: ScreenSnapshot): Boolean {
         if (screen.packageName !in phone.settingsPackages) return false
@@ -228,6 +250,7 @@ class SafetyGuard(
         const val MAX_BUTTON_WORDS = 7
         const val MAX_QUESTION = 140
         val plainSend = setOf("send", "message", "sms", "mms", "text", "now", "btn", "button", "icon", "image", "view", "chat")
+        val phoneNumber = Regex("""\+?\d[\d\s\u00A0()-]{5,}\d""")
         val camelCase = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
         val messageWords = RiskyWords(listOf("message*", "chat*", "comment*", "reply", "сообщени*", "коммент*", "ответ*"))
         val swipeWords = RiskyWords(listOf("swipe*", "slide", "проведи*", "смахни*", "сдвин*"))

@@ -23,8 +23,21 @@ class RiskyWordsTest {
     }
 
     @Test
+    fun `finds calls, joining, sharing, following, blocking and logging out`() {
+        listOf(
+            "Call", "Call back", "Voice call", "Video call", "Dial", "Join", "Join group", "Rejoin", "Share", "Follow", "Follow back", "Block", "Block number", "Add to blocked numbers",
+            "Log out", "Sign out of all devices", "Logout",
+            "Вызов", "Голосовой вызов", "Голос.выз.", "Видеовызов", "Видеозвонок", "Позвонить", "Перезвонить", "Присоединиться", "Вступить в группу",
+            "Поделиться", "Блокировать", "Заблокировать номер", "Блокировка номера", "Заблокир.", "Выйти", "Выход",
+            "Qo\u2018ng\u2018iroq", "Qo\u2018ng\u2018ir.", "Qo\u2018ng\u2018.", "Ovozli qo\u2018ng\u2018iroq", "Ov-li qo\u2018n", "Video qo\u2018ng\u2018iroq", "Video qo\u2018n.",
+            "Video qg\u2018q", "Qo\u2018ng\u2018iroqni qaytarish", "Qo\u02BBshilish", "Ulashish", "Bloklash", "Raqamni bloklash", "Chiqish",
+            "Bu raqamni bloklang", "Raqamni blk/xabar berish", "Meet video chaqiruvi", "Duo video qo\u2018ng\u2018irog\u2018i", "Terish", "Блокир/сообщить о номере",
+        ).forEach { assertTrue(it, words.find(it).isNotEmpty()) }
+    }
+
+    @Test
     fun `leaves harmless labels alone`() {
-        listOf("Sender", "Installed apps", "Display", "Posture", "Payload", "Настройки", "Переводчик", "Search")
+        listOf("Sender", "Installed apps", "Display", "Posture", "Payload", "Настройки", "Переводчик", "Search", "Calls", "Вызовы", "Joined", "Shared with me", "Following", "Blocked", "Unblock", "Разблокировать", "Calendar", "Qon bosimi", "Bloklangan", "Перезвоню", "Позвони мне")
             .forEach { assertEquals(it, emptyList<String>(), words.find(it)) }
     }
 

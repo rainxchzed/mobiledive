@@ -69,6 +69,48 @@ class SafetyGuardTest {
     }
 
     @Test
+    fun `asks before it calls, joins, shares, follows, blocks or logs out`() {
+        listOf("Call", "Video call", "Join", "Share", "Follow", "Block", "Log out").forEach {
+            assertEquals("Tap \"$it\" in Example?", confirmation(tap(button(it))).question)
+        }
+        assertEquals(Way.ASK, confirmation(tap(button("Call Mom"), "Call Mom?")).way)
+        assertTrue(tap(UiNode(className = "android.widget.ImageView", viewId = "a:id/voice_call", clickable = true)) is Verdict.Confirm)
+        assertTrue(tap(row("Voice call +998 90 123 45 67", "Mobile")) is Verdict.Confirm)
+        listOf("Sign out of all accounts", "Join with a code").forEach { assertTrue(it, tap(row(it)) is Verdict.Confirm) }
+        val swipe = guard.check(AgentAction.Swipe(SwipeDirection.UP), screen(text("Swipe up from here to start a video call with Mom")), null)
+        assertTrue(swipe is Verdict.Confirm)
+        // The owner has to hear that it is a video call.
+        assertEquals("Video call Mom?", confirmation(tap(button("Video call"), "Video call Mom?")).question)
+        assertEquals("Tap \"Video call\" in Example?", confirmation(tap(button("Video call"), "Call Mom?")).question)
+    }
+
+    @Test
+    fun `the question says why it is asked`() {
+        assertEquals("Tap \"Mom, Mobile\" (\"Video call\") in Example?", confirmation(tap(row("Mom", "Mobile", "Video call"))).question)
+        assertEquals("Tap \"Mom\" (\"Call\") in Example?", confirmation(tap(row("Mom", "Call"), id = "n2")).question)
+        val icon = UiNode(className = "android.widget.ImageView", viewId = "a:id/ic_call")
+        val unnamed = UiNode(className = "android.widget.FrameLayout", clickable = true, children = listOf(icon))
+        assertEquals("Tap \"ic call\" in Example?", confirmation(tap(unnamed)).question)
+    }
+
+    @Test
+    fun `hanging up, chats about calling and Uzbek view buttons need no question`() {
+        listOf("End call", "Leave call", "Decline call", "Kontaktni ko\u2018rib chiqish").forEach { assertEquals(it, Verdict.Allow, tap(button(it))) }
+        listOf("Call me later", "Перезвоню", "Я перезвоню позже").forEach { assertEquals(it, Verdict.Allow, tap(row("Mom", "10:24", it))) }
+        assertTrue(tap(button("End call and call Mom")) is Verdict.Confirm)
+        assertTrue(tap(button("Decline call and block")) is Verdict.Confirm)
+        assertTrue(tap(row("Mom", "10:24", "Missed voice call")) is Verdict.Confirm)
+    }
+
+    @Test
+    fun `everyday words count on a button, not in a long mail`() {
+        assertEquals(Verdict.Allow, tap(button("Anna, lunch tomorrow, please call me when you can and share the address")))
+        assertTrue(tap(button("WhatsApp voice call +998 90 123 45 67 Mobile")) is Verdict.Confirm)
+        assertTrue(tap(button("Join the public group of all the people who live in this house")) is Verdict.Confirm)
+        assertTrue(tap(button("Anna, lunch tomorrow, please delete the old address and send me the new one")) is Verdict.Confirm)
+    }
+
+    @Test
     fun `follows the owner's word list`() {
         val custom = guard(SafetyRules(words = listOf("open")))
         assertTrue(custom.check(AgentAction.Tap("n1"), screen(button("Open")), null) is Verdict.Confirm)
@@ -119,6 +161,9 @@ class SafetyGuardTest {
     fun `a number needs no question unless it could be sent`() {
         fun enter(vararg nodes: UiNode) = guard.check(AgentAction.Type("n1", "20", submit = true), screen(*nodes), null)
         assertEquals(Verdict.Allow, enter(field("Page number"), button("Go")))
+        assertEquals(Verdict.Allow, enter(field("Cell B2"), button("Share")))
+        assertTrue(enter(field("Phone number"), button("Call")) is Verdict.Confirm)
+        assertTrue(enter(field("Meeting ID"), button("Join")) is Verdict.Confirm)
         assertTrue(enter(field("Amount"), button("Pay")) is Verdict.Confirm)
         assertTrue(enter(field("Message")) is Verdict.Confirm)
     }

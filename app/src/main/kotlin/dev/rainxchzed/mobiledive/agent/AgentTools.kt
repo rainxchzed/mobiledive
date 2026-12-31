@@ -16,7 +16,8 @@ object AgentTools {
     private const val ID = "Element id from the latest screen, such as n5"
     private const val SAY = "A few plain words to speak just before this runs, such as: Opening Telegram"
     private const val QUESTION =
-        "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to, confirms or closes everything: " +
+        "Only when this sends, pays, buys, orders, transfers, deletes, installs, posts, subscribes to, confirms, closes everything, calls, joins, " +
+            "shares, follows, blocks or logs out: " +
             "a short yes or no question for the owner, such as: Send it to Mom?"
 
     val specs: List<ToolSpec> = listOf(

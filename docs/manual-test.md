@@ -81,6 +81,16 @@ Stop before you pay for anything in 32, and use the test chat for 33.
 | 34 | Say "open the clock", and add "and set an alarm for seven" as soon as the clock opens | The clock opens once, and the alarm is set |
 | 35 | In the settings, enter the OpenRouter address and tap **Use DeepSeek V4.1 Flash 1214**, then **Test connection** | The model name is filled in, and the test works |
 
+## Calls and other quick taps
+
+Use a contact who knows about the test, and always answer "no".
+
+| # | Do | Passes when |
+| --- | --- | --- |
+| 36 | Say "call" and the name | It asks first, and after "no" nothing rings |
+| 37 | Say "video call" and the name | The question, or the line under it, says that it is a video call |
+| 38 | Open a mail or a chat with a long text about a call | It opens without a question |
+
 ## Timing
 
 Hold the pill, talk, let go and read the log. Write down the time to the sound and the time to the first spoken word for each spoken task.

@@ -33,6 +33,29 @@ class RiskyWords(words: List<String>) {
 
         private val subscribing = listOf("subscribe", "подписаться", "подписка", "оформить", "obuna bo'lish")
 
+        // The short forms are what Samsung writes on its buttons.
+        private val calling = listOf(
+            "call", "dial", "позвонить", "позвоните", "перезвонить", "перезвоните", "звонок", "вызов", "выз",
+            "qo'ng'iroq", "qo'ng'irog'i", "qo'ng'irog'ini", "qo'ng'iroqni qaytarish", "qo'ng'ir", "qo'ng'", "ov li qo'n", "terish",
+        )
+        private val videoCalling = listOf(
+            "video call", "видеозвон*", "видеовызов", "video qo'ng'iroq", "video qo'ng'irog'i", "video chaqiruvi", "video qo'n", "video qg'q",
+        )
+        private val joining = listOf("join", "rejoin", "присоедин*", "вступить", "qo'shilish")
+        private val besideTyping = listOf(
+            listOf("share", "поделиться", "ulashish"),
+            listOf("follow"),
+            listOf(
+                "block", "add to blocked", "заблок*", "блокировать", "блокировка", "блокир",
+                "bloklash", "bloklang", "raqamni blk", "bloklangan raqamlarga qo'shish",
+            ),
+            listOf("log out", "logout", "sign out", "выйти", "выход", "chiqish"),
+        )
+        private val everyday = (listOf(calling, videoCalling, joining) + besideTyping).flatten().toSet()
+
+        // Hanging up, a chat that says "call me", and Uzbek for "view", which ends like "log out".
+        private val harmless = Regex("""(?<!\p{L})((end|leave|decline) call|call me|ko['’‘ʻʼ`´]rib chiqish)(?!\p{L})""", RegexOption.IGNORE_CASE)
+
         // Words in one list mean the same thing.
         private val meanings = listOf(sending) + paying + listOf(
             deleting,
@@ -43,7 +66,10 @@ class RiskyWords(words: List<String>) {
             listOf("submit"),
             listOf("confirm", "подтвер*", "tasdiqlash"),
             listOf("close all", "clear all", "закрыть все", "очистить все"),
-        )
+            calling,
+            videoCalling,
+            joining,
+        ) + besideTyping
 
         // These say nothing about what will happen, so any other risky word may explain them.
         private val vague = setOf("submit", "confirm", "подтвер*", "tasdiqlash")
@@ -68,6 +94,14 @@ class RiskyWords(words: List<String>) {
         fun isDeleting(word: String) = word in deleting
 
         fun isPaying(word: String) = paying.any { word in it }
+
+        // Messages and mails are full of these, so they need a closer look than "delete".
+        fun isEveryday(word: String) = word in everyday
+
+        fun withoutHarmless(label: String) = label.replace(harmless, "")
+
+        // Enter in a field can send, call or join, but it never presses these.
+        fun isBesideTyping(word: String) = besideTyping.any { word in it }
 
         // Whether pressing it pays depends on the page it is on.
         fun mayPay(word: String) = word in vague || word in subscribing
